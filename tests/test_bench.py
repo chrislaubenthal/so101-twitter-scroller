@@ -276,6 +276,38 @@ def main():
     slides = np.array([r["slide"] for r in felt if r.get("slide")])
     check(len(slides) == 0 or np.hypot(*slides.mean(axis=0)) > 15, f"the skating: measured at {len(slides)} spots (a tip that holds its place gives none)")
 
+    print("\n=== where: how far the phone lies from where the map was measured, and which way ===")
+    home_centre, home_turn = np.array([258.0, 1.0]), 6.5
+
+    def offset_of():
+        """What the newest run wrote down (two runs within one second share a folder; the later one's file stands)."""
+        rows = json.loads((sorted(swipe.OUT_DIR.glob("bench_*"))[-1] / "results.json").read_text())["results"]
+        return [r for r in rows if "offset_mm" in r][-1]
+
+    CLOCK.now += 60
+    stopped, said = run(bench.where, bench_args("where", store=False))
+    off = offset_of()
+    check(stopped is None and np.hypot(*off["offset_mm"]) < 0.3 and "lies where the map was measured" in said,
+          f"the phone as it lay: {np.hypot(*off['offset_mm']):.2f} mm, no push asked for")
+    TABLE.place(home_centre + 3.0 * TABLE.eu - 2.0 * TABLE.ev, home_turn)      # 3 mm towards its right edge, 2 mm towards its top edge
+    CLOCK.now += 60
+    stopped, said = run(bench.where, bench_args("where", store=False))
+    off = offset_of()
+    check(stopped is None and abs(off["offset_mm"][0] - 3.0) < 0.3 and abs(off["offset_mm"][1] + 2.0) < 0.3,
+          f"moved 3 mm to its right and 2 mm to its top: measured {off['offset_mm'][0]:+.2f} and {off['offset_mm'][1]:+.2f} mm (towards the bottom counts positive)")
+    seen_line = [ln for ln in said.splitlines() if "Seen from the phone itself" in ln][0]
+    push_line = [ln for ln in said.splitlines() if "To make up for it" in ln][0]
+    check("the right side of the display" in seen_line and "its top edge" in seen_line, f"said from the phone's own view:{seen_line}")
+    check("the left side of the display" in push_line and "its bottom edge" in push_line, f"and the push back goes the other way:{push_line}")
+    TABLE.place(home_centre, home_turn + 1.0)
+    CLOCK.now += 60
+    stopped, said = run(bench.where, bench_args("where", store=False))
+    off = offset_of()
+    check(stopped is None and abs(abs(off["turn_deg"]) - 1.0) < 0.2 and np.hypot(*off["offset_mm"]) < 0.4,
+          f"turned by one degree about its centre: measured {off['turn_deg']:+.2f} degrees, {np.hypot(*off['offset_mm']):.2f} mm")
+    TABLE.place(home_centre, home_turn)
+    CLOCK.now += 60
+
     print("\n=== the map in use: taps aimed at pixels of a photo ===")
     pagemap = pattern.PageMap.load(m.data["page"])
     session = tap_map.Session(gesture, P, SimpleNamespace(yes=True, name="swipe", approach_s=0.7))

@@ -41,6 +41,8 @@ is the way onto another one: it has run in simulation, not yet on a second arm. 
 3. **Mind the three rules.** Likes are real and public (rehearsal is the default, `--like` taps for real).
    No touch may begin in the lowest 2 cm of the display: a stroke from down there closes the app. The phone
    stays taped where it was measured: move it, and the map has to be measured again.
+   (`tools/bench.py where` photographs the test page and says how far the phone lies from there, and
+   which way to push it back.)
 
 ## How it works
 

@@ -636,6 +636,38 @@ def page_shift(before, now, geometry: dict) -> float:
     return float(np.hypot(*shift.T).max()) / px_per_pt * MM_PER_PT
 
 
+def page_offset(before, now, geometry: dict) -> tuple[float, float, float]:
+    """Which way the page lies in `now` from where it lay in `before` (two PageMaps), seen from the phone itself:
+    (mm towards the display's right edge, mm towards its bottom edge, degrees clockwise seen from above).
+
+    The camera stands where it stood (both maps are in the pixels of the photo pose), so this is how far the
+    phone itself has moved: push it back by as much and it lies where the map was measured.
+    """
+    centre, step = np.array([geometry["w"] / 2, geometry["h"] / 2]), 50.0
+    at = before.to_pixel([centre, centre + [step, 0], centre + [0, step]])
+    ex, ey = (at[1] - at[0]) / step, (at[2] - at[0]) / step       # pixels per page point along the page's own axes
+    new = now.to_pixel([centre, centre + [step, 0]])
+    right, down = np.linalg.solve(np.array([ex, ey]).T, new[0] - at[0]) * MM_PER_PT
+    turn = np.degrees(np.arctan2(new[1][1] - new[0][1], new[1][0] - new[0][0]) - np.arctan2(ex[1], ex[0]))
+    return float(right), float(down), float((turn + 180.0) % 360.0 - 180.0)
+
+
+def say_offset(right: float, down: float, turn: float) -> list[str]:
+    """The offset in words, and what to do about it."""
+    def way(mm, plus, minus):
+        return f"{abs(mm):.1f} mm towards {plus if mm > 0 else minus}"
+
+    sides, ends = ("the right side of the display", "the left side of the display"), ("its bottom edge", "its top edge")
+    lines = [f"  Seen from the phone itself: {way(right, *sides)}, {way(down, *ends)}, "
+             f"turned {abs(turn):.1f} degrees {'clockwise' if turn > 0 else 'counter-clockwise'}."]
+    if np.hypot(right, down) >= 0.5 or abs(turn) >= 0.3:
+        lines.append(f"  To make up for it, push the phone {way(-right, *sides)} and {way(-down, *ends)}"
+                     + (f", and turn it {abs(turn):.1f} degrees {'counter-clockwise' if turn > 0 else 'clockwise'}." if abs(turn) >= 0.3 else "."))
+    else:
+        lines.append("  The phone lies where the map was measured.")
+    return lines
+
+
 def page_moved(bench, pagemap, reg, tag: str) -> float:
     """Photograph the dot pattern again: how far (mm on the table) has the page moved in the picture since `pagemap`?"""
     now, _, _ = page_in_photo(bench, reg, tag)
@@ -766,6 +798,9 @@ def where(args):
 
             moved = page_shift(pattern.PageMap.load(page), pagemap, bench.link.geometry())
             print(f"Compared with when the map was measured, the page lies {moved:.1f} mm elsewhere in the photo.", flush=True)
+            offset = page_offset(pattern.PageMap.load(page), pagemap, bench.link.geometry())
+            bench.results.append({"offset_mm": [round(offset[0], 2), round(offset[1], 2)], "turn_deg": round(offset[2], 2)})
+            print("\n".join(say_offset(*offset)), flush=True)
             if args.store:      # the map itself stays: it is fixed to the table. Only where the page lies on it is noted anew.
                 raw = tap_map.load_raw(args.name)
                 raw["page"] = {"geometry": bench.link.geometry(), **pagemap.dump(), "noted": datetime.now().isoformat(timespec="seconds")}
