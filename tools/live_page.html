@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The robot reads Twitter</title>
+<style>
+  /* Made to be read from across a room: three columns in the order of the story. Left what the robot sees,
+     in the middle what it has read, right what it makes of it; the counts run along the top.
+     Colours by role. Light and dark are both chosen, not derived; "t" (or ?theme=dark) switches by hand. */
+  :root {
+    color-scheme: light;
+    --page: #efeeea; --surface: #ffffff; --ring: rgba(11, 11, 11, 0.09);
+    --ink: #0b0b0b; --ink-2: #4a4946; --muted: #73716b; --hair: #e3e2dc;
+    --series: #2a78d6; --wash: #d7e7fb; --scan: rgba(42, 120, 214, 0.20);
+    --good: #0a8f0a; --warning: #fab219; --on-warning: #0b0b0b;
+    --link: #1a6fc4; --like: #f91880; --like-wash: #fde4ee; --frame: #161615;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #181817; --ring: rgba(255, 255, 255, 0.10);
+      --ink: #f2f1ee; --ink-2: #c9c8be; --muted: #9a988f; --hair: #30302d;
+      --series: #4a94ec; --wash: #10335f; --scan: rgba(74, 148, 236, 0.24);
+      --good: #2fbf4a; --link: #5aaef5; --like-wash: #3a1226; --frame: #000000;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #181817; --ring: rgba(255, 255, 255, 0.10);
+    --ink: #f2f1ee; --ink-2: #c9c8be; --muted: #9a988f; --hair: #30302d;
+    --series: #4a94ec; --wash: #10335f; --scan: rgba(74, 148, 236, 0.24);
+    --good: #2fbf4a; --link: #5aaef5; --like-wash: #3a1226; --frame: #000000;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  html { font-size: clamp(15px, 1.12vw, 26px); }   /* everything is sized in rem and em: the page grows with the screen */
+  body {
+    background: var(--page); color: var(--ink);
+    font: 400 1rem/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    /* the photo column is as wide as a whole photo (9:16) is when it stands as tall as the page allows:
+       11.2rem is everything above and below the photo (edges, top line, title, caption) */
+    --cam: calc((100dvh - 11.2rem) * 0.5625 + 1.5rem);
+  }
+  .wrap { height: 100dvh; padding: 1rem 1.3rem 1.2rem; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 0.9rem; }
+
+  /* the line along the top: what this is, whether it runs, the counts */
+  header { display: flex; align-items: center; gap: 1.1rem; min-width: 0; min-height: 2.9rem; }
+  h1 { font-size: 1.55rem; font-weight: 680; letter-spacing: -0.012em; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { display: inline-flex; align-items: center; gap: 0.55em; padding: 0.28em 0.85em; border-radius: 99px;
+            box-shadow: 0 0 0 1px var(--ring); background: var(--surface); color: var(--ink-2); font-size: 0.88rem; white-space: nowrap; }
+  .dot { width: 0.62em; height: 0.62em; border-radius: 50%; background: var(--muted); }
+  .status.on .dot { background: var(--good); animation: pulse 1.6s ease-in-out infinite; }
+  .counts { margin-left: auto; display: flex; align-items: flex-end; gap: 1.7rem; }
+  .count { display: flex; flex-direction: column; min-width: 3.1em; }
+  .count b { font-size: 1.4rem; font-weight: 650; line-height: 1.05; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .count.main b { font-size: 2.1rem; letter-spacing: -0.025em; }
+  .count span, h2 { font: 600 0.7rem/1.35 var(--mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+
+  main { display: grid; grid-template-columns: min(var(--cam), 38vw) minmax(0, 1.3fr) minmax(0, 1fr); gap: 0.9rem; min-height: 0; }
+  .card { background: var(--surface); border-radius: 16px; box-shadow: 0 0 0 1px var(--ring); padding: 0.9rem 1.15rem 1rem; min-height: 0; min-width: 0; }
+  h2 { margin: 0 0 0.6rem; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+  .head .aside { font: 500 0.68rem/1.35 var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* what the camera sees */
+  figure { margin: 0; }
+  .cam { display: flex; flex-direction: column; padding: 0.75rem; }
+  .cam h2 { margin: 0.1rem 0.3rem 0.55rem; }
+  .frame { position: relative; flex: 1; min-height: 0; border-radius: 12px; overflow: hidden; background: var(--frame); }
+  .frame img { position: absolute; max-width: none; display: block; }   /* size and place: see place() */
+  .frame img.placed { transition: left 0.7s ease, top 0.7s ease, width 0.7s ease, height 0.7s ease; }   /* a new frame or a found display: glide, do not jump */
+  .frame .none { position: absolute; inset: 0; display: grid; place-items: center; color: #a3a198; text-align: center; padding: 1rem; }
+  .chip { position: absolute; left: 50%; top: 0.7rem; transform: translateX(-50%); padding: 0.25em 0.8em; border-radius: 99px;
+          background: var(--warning); color: var(--on-warning); font-weight: 600; font-size: 0.9rem; white-space: nowrap; }
+  /* while the reader has not answered for this photo: a line runs down it */
+  .scan { position: absolute; left: 0; right: 0; top: 0; height: 20%; pointer-events: none; border-bottom: 2px solid var(--series);
+          background: linear-gradient(to bottom, transparent, var(--scan)); animation: scan 1.9s linear infinite; }
+  .cam figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 0.8rem; padding: 0.6rem 0.3rem 0.05rem; min-height: 2.1rem; }
+  .now { font-weight: 650; font-size: 1.02rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shot { font: 500 0.72rem/1.35 var(--mono); color: var(--muted); white-space: nowrap; margin-left: auto; }
+
+  /* what it has read */
+  .stream { display: flex; flex-direction: column; }
+  .stream ol { list-style: none; margin: 0 -0.6rem; padding: 0 0.6rem; flex: 1; min-height: 0; overflow: hidden;   /* room at the sides for the mark of a liked post */
+               -webkit-mask-image: linear-gradient(#000 84%, transparent); mask-image: linear-gradient(#000 84%, transparent); }
+  /* a post, recognisably a tweet, kept short: picture left; name, a few lines, the buttons and how interesting it is */
+  .post { display: grid; grid-template-columns: 2.3em minmax(0, 1fr); gap: 0 0.7em; padding: 0.7rem 0.6rem 0.65rem; margin: 0 -0.6rem;
+          border-radius: 8px; background: linear-gradient(var(--hair), var(--hair)) top / calc(100% - 1.2rem) 1px no-repeat; }   /* the line between two posts */
+  .post:first-child { background-image: none; }
+  .post.new { animation: arrive 2.4s ease-out; }
+  .post.liked { box-shadow: inset 3px 0 0 var(--like); }
+  .post.just-liked { animation: liked 2.6s ease-out; }
+  .avatar { width: 2.3em; height: 2.3em; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 650; }
+  .meta { display: flex; align-items: baseline; gap: 0.45em; min-width: 0; }
+  .author { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .handle { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 2; }
+  .badge { font: 600 0.62rem/1.5 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2);
+           box-shadow: 0 0 0 1px var(--hair); border-radius: 99px; padding: 0.05em 0.65em; white-space: nowrap; align-self: center; }
+  .num { margin-left: auto; color: var(--muted); font: 500 0.7rem/1.35 var(--mono); font-variant-numeric: tabular-nums; align-self: center; }
+  .text { margin: 0.1rem 0 0; overflow-wrap: anywhere; white-space: pre-line;
+          display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .link { color: var(--link); }
+  .quote { margin: 0.4rem 0 0; padding: 0.05em 0 0.05em 0.75em; border-left: 3px solid var(--hair); color: var(--ink-2); font-size: 0.92rem;
+           display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .quote b { font-weight: 700; color: var(--ink); }
+  .foot { display: flex; align-items: center; gap: 1rem; margin-top: 0.45rem; color: var(--muted); }
+  .actions { display: flex; gap: 1.7em; }
+  .actions svg { width: 1.08em; height: 1.08em; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .actions .on { color: var(--like); }
+  .actions .on.full svg { fill: currentColor; }
+  .post.just-liked .actions .on svg { animation: pop 0.9s ease-out; transform-origin: center; }
+  /* how interesting the reader found the post, 0 to 1 */
+  .meter { margin-left: auto; display: inline-flex; align-items: center; gap: 0.55em; }
+  .meter .track { width: 4.8em; height: 0.46em; border-radius: 4px; background: var(--hair); overflow: hidden; }
+  .meter .fill { display: block; height: 100%; min-width: 2px; background: var(--series); border-radius: 0 4px 4px 0; }
+  .meter.hot .fill { background: var(--like); }
+  .meter .val { color: var(--ink-2); font-size: 0.84rem; font-variant-numeric: tabular-nums; min-width: 2.3em; text-align: right; }
+  .why { margin: 0.3rem 0 0; font-size: 0.86rem; color: var(--ink-2);
+         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .why b { font-weight: 700; color: var(--like); }
+  .why.maybe { color: var(--muted); }
+  .empty { color: var(--muted); margin: 0.6rem 0; }
+
+  /* what it makes of it: the summary and the topics */
+  .think { display: flex; flex-direction: column; padding: 0.9rem 1.3rem 1rem; }
+  .said { min-height: 10.2rem; }   /* room for two lines of headline and four of summary: what follows stays where it is */
+  .think h3 { font-size: 1.5rem; font-weight: 680; line-height: 1.18; letter-spacing: -0.012em; margin: 0.1rem 0 0.6rem;
+              display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .think p.summary { margin: 0; font-size: 1.04rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+  .think .rule { border: 0; border-top: 1px solid var(--hair); margin: 0.95rem 0 0.85rem; }
+  .think .topics { flex: 1; min-height: 0; overflow: hidden; }
+  /* the posts the reader rated highest so far: what the morning mail would point to */
+  .picks { margin-top: 0.9rem; padding-top: 0.85rem; border-top: 1px solid var(--hair); }
+  .picks ol { list-style: none; margin: 0; padding: 0; }
+  .pick { display: grid; grid-template-columns: 1.05em 8em minmax(0, 1fr) auto; align-items: baseline; gap: 0 0.6em; padding: 0.26rem 0; }
+  .pick .heart { color: var(--like); align-self: center; height: 1.05em; }
+  .pick .heart svg { width: 1.05em; height: 1.05em; display: block; fill: currentColor; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+  .pick b { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pick .line { color: var(--ink-2); font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .think .note { color: var(--muted); font: 500 0.68rem/1.35 var(--mono); margin-top: 0.6rem; min-height: 1em; }
+  table { border-collapse: collapse; width: 100%; }
+  caption { text-align: left; }
+  th { font-weight: 400; text-align: left; padding: 0.3rem 0.9rem 0.3rem 0; white-space: nowrap; max-width: 11.5em; overflow: hidden; text-overflow: ellipsis; }
+  td { padding: 0.3rem 0; width: 100%; }
+  .track { display: flex; align-items: center; gap: 0.5em; }
+  .bar { height: 0.62rem; min-width: 3px; background: var(--series); border-radius: 0 4px 4px 0; transition: width 0.6s ease; }
+  .val { color: var(--ink-2); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+  tr:hover .bar { filter: brightness(1.12); }
+  .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); padding: 0.3em 0.65em; border-radius: 6px;
+         font-size: 0.8rem; white-space: nowrap; z-index: 5; }
+  [hidden] { display: none !important; }
+
+  @keyframes arrive { from { background-color: var(--wash); } to { background-color: transparent; } }
+  @keyframes liked { from { background-color: var(--like-wash); } to { background-color: transparent; } }
+  @keyframes pop { 0% { transform: scale(1); } 35% { transform: scale(1.9); } 100% { transform: scale(1); } }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  @keyframes scan { from { transform: translateY(-100%); } to { transform: translateY(500%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .post.new, .post.just-liked, .post.just-liked .actions .on svg, .status.on .dot { animation: none; }
+    .bar, .frame img.placed { transition: none; }
+    .scan { display: none; }
+  }
+
+  /* a window too narrow for the counts beside the title: they move below it */
+  @media (max-width: 1150px) {
+    header { flex-wrap: wrap; row-gap: 0.5rem; }
+    .counts { margin-left: 0; width: 100%; gap: 1.4rem; }
+    body { --cam: calc((100dvh - 14.6rem) * 0.5625 + 1.5rem); }
+  }
+  /* narrow window: one column, the page scrolls */
+  @media (max-width: 900px) {
+    .wrap { height: auto; min-height: 100dvh; padding: 0.9rem 1rem 1.2rem; }
+    .counts { flex-wrap: wrap; row-gap: 0.5rem; }
+    main { grid-template-columns: minmax(0, 1fr); }
+    .frame { flex: none; aspect-ratio: 9 / 16; width: min(100%, 78vh * 0.5625); margin: 0 auto; }
+    .think { order: 2; }
+    .stream { order: 3; }
+    .stream ol { -webkit-mask-image: none; mask-image: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">The robot reads Twitter</h1>
+    <span class="status" id="status"><span class="dot"></span><span id="status-text"></span></span>
+    <div class="counts">
+      <div class="count main"><b id="n-posts">0</b><span id="l-posts"></span></div>
+      <div class="count"><b id="n-photos">0</b><span id="l-photos"></span></div>
+      <div class="count"><b id="n-likes">0</b><span id="l-likes"></span></div>
+      <div class="count"><b id="n-ads">–</b><span id="l-ads"></span></div>
+      <div class="count"><b id="n-rate">–</b><span id="l-rate"></span></div>
+      <div class="count"><b id="clock">0:00</b><span id="l-clock"></span></div>
+    </div>
+  </header>
+  <main>
+    <figure class="card cam">
+      <h2 id="cam-title"></h2>
+      <div class="frame">
+        <img id="photo" alt="" hidden>
+        <div class="none" id="no-photo"></div>
+        <div class="scan" id="scan" hidden></div>
+        <div class="chip" id="chip" hidden></div>
+      </div>
+      <figcaption><span class="now" id="now"></span><span class="shot" id="photo-name"></span></figcaption>
+    </figure>
+
+    <section class="card stream">
+      <div class="head"><h2 id="stream-title"></h2><span class="aside" id="stream-aside"></span></div>
+      <p class="empty" id="stream-empty"></p>
+      <ol id="posts"></ol>
+    </section>
+
+    <section class="card think">
+      <h2 id="digest-title"></h2>
+      <div class="said">
+        <h3 id="headline" hidden></h3>
+        <p class="summary" id="summary"></p>
+      </div>
+      <hr class="rule">
+      <div class="topics">
+        <table>
+          <caption><h2 id="topics-title"></h2></caption>
+          <tbody id="topics"></tbody>
+        </table>
+        <p class="empty" id="topics-empty"></p>
+      </div>
+      <div class="picks" id="picks" hidden>
+        <h2 id="picks-title"></h2>
+        <ol id="picks-list"></ol>
+      </div>
+      <div class="note" id="digest-note"></div>
+    </section>
+  </main>
+</div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const WORDS = {
+  de: { waiting: "wartet auf den Roboter", running: "Roboter scrollt", over: "Lauf beendet", replay: "Wiedergabe", lost: "keine Verbindung zum Programm",
+        eye: "Was der Roboter sieht", stream: "Gerade gelesen", meter: "Balken: Interesse von 0 bis 1",
+        noPosts: "Noch nichts gelesen.", noPhoto: "Noch kein Foto.", photo: "Foto",
+        reading: "wird gelesen …", noFeed: "⚠ Kein Feed im Bild", posts: "Posts gelesen", photos: "Fotos", likes: "Likes", probes: "Probe-Likes",
+        ads: "Anzeigen", rate: "pro Minute", elapsed: "Laufzeit", digest: "Bisher geht es um", picks: "Einen Blick wert",
+        digestWait: n => `Die Zusammenfassung kommt nach den ersten ${n} Posts.`,
+        asOf: n => `Stand nach ${n} Posts`, topics: "Themen", noTopics: "Noch keine Themen.", tip: (name, n, all, pct) => `${name}: ${n} von ${all} Posts (${pct} %)`,
+        ad: "Anzeige", image: "Bild", video: "Video", link: "Link", alt: "Was die Kamera am Roboterarm gerade sieht",
+        liked: "Vom Roboter geliked", probe: "Würde liken (Probe)", interest: "Interesse" },
+  en: { waiting: "waiting for the robot", running: "robot is scrolling", over: "run finished", replay: "replay", lost: "no connection to the program",
+        eye: "What the robot sees", stream: "Just read", meter: "bar: interest, 0 to 1",
+        noPosts: "Nothing read yet.", noPhoto: "No photo yet.", photo: "Photo",
+        reading: "reading …", noFeed: "⚠ No feed in view", posts: "posts read", photos: "photos", likes: "likes", probes: "rehearsal likes",
+        ads: "ads", rate: "per minute", elapsed: "elapsed", digest: "So far, the feed is about", picks: "Worth a look",
+        digestWait: n => `The summary appears after the first ${n} posts.`,
+        asOf: n => `as of ${n} posts`, topics: "Topics", noTopics: "No topics yet.", tip: (name, n, all, pct) => `${name}: ${n} of ${all} posts (${pct}%)`,
+        ad: "Ad", image: "Image", video: "Video", link: "Link", alt: "What the camera on the robot arm sees right now",
+        liked: "Liked by the robot", probe: "Would like (rehearsal)", interest: "Interest" },
+};
+// What the arm is doing right now comes from scroll.py in English (status.json). On a German page the lines it writes are
+// shown in German; a line that is not listed here is shown as it comes.
+const NOW_DE = {
+  "Swiping on": "Wischt weiter",
+  "Swiping again, set down higher": "Wischt nochmal, höher angesetzt",
+  "Expanding a long post": "Klappt einen langen Post auf",
+  "Waiting for the analysis": "Wartet auf die Analyse",
+  "Back to the feed": "Zurück in den Feed",
+  "Bringing the Back arrow back": "Holt den Zurück-Pfeil hervor",
+  "Done": "Fertig",
+};
+const NOW_DE_START = [["Liked: ", "Liked: "], ["Would like: ", "Würde liken: "]];
+const MIN_POSTS = 3, KEEP = 40, PICKS = 3, PICK_FROM = 0.8;   // PICK_FROM: the interest from which the arm likes
+const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = id => document.getElementById(id);
+let W = WORDS.en, lang = "en", run = null, shownPhoto = null, rendered = [], box = null, shownTopics = null, shownPicks = null;
+
+// Show the photo so that the phone's display (plus a little around it) fills the frame. If the display was not found: the
+// whole photo. The frame has a photo's shape, so the photo then fills it and loses a sliver at most.
+function place() {
+  const img = $("photo"), frame = img.parentElement, nw = img.naturalWidth, nh = img.naturalHeight;
+  const fw = frame.clientWidth, fh = frame.clientHeight;
+  if (!nw || !fw || !fh) return;
+  let [x0, y0, x1, y1] = box || [0, 0, nw, nh], k;
+  if (box) {
+    const mx = 0.07 * (x1 - x0), my = 0.04 * (y1 - y0);
+    x0 = Math.max(0, x0 - mx); x1 = Math.min(nw, x1 + mx); y0 = Math.max(0, y0 - my); y1 = Math.min(nh, y1 + my);
+    k = Math.min(fw / (x1 - x0), fh / (y1 - y0));
+  } else {
+    const all = Math.min(fw / nw, fh / nh), fill = Math.max(fw / nw, fh / nh);
+    k = fill <= 1.12 * all ? fill : all;
+  }
+  const vw = fw / k, vh = fh / k;                                      // what the frame shows, in photo pixels
+  const left = vw >= nw ? (nw - vw) / 2 : Math.min(Math.max((x0 + x1 - vw) / 2, 0), nw - vw);
+  const top = vh >= nh ? (nh - vh) / 2 : Math.min(Math.max((y0 + y1 - vh) / 2, 0), nh - vh);
+  img.style.width = nw * k + "px"; img.style.height = nh * k + "px";
+  img.style.left = -left * k + "px"; img.style.top = -top * k + "px";
+  if (!img.classList.contains("placed")) requestAnimationFrame(() => img.classList.add("placed"));   // the first placing does not glide
+}
+
+function text(node, value) { if (node.textContent !== value) node.textContent = value; }
+function el(tag, cls, value) { const n = document.createElement(tag); if (cls) n.className = cls; if (value != null) n.textContent = value; return n; }
+
+const ICONS = {   // plain outline icons, drawn here: reply, repost, like, views
+  reply: ["M4.5 5.5h15v10.5H10l-5.5 4z"],
+  repost: ["M7 7.5h8.5a2 2 0 0 1 2 2V15", "M15 12.8l2.5 2.5 2.5-2.5", "M17 16.5H8.5a2 2 0 0 1-2-2V9", "M9 11.2 6.5 8.7 4 11.2"],
+  like: ["M12 19.5S5 15.2 5 9.8a3.9 3.9 0 0 1 7-2.3 3.9 3.9 0 0 1 7 2.3c0 5.4-7 9.7-7 9.7z"],
+  views: ["M6 19.5v-5.5", "M12 19.5V5.5", "M18 19.5v-8.5"],
+};
+const AVATARS = ["#5b7fbd", "#7a6fc9", "#b0649e", "#c26a5a", "#a9803a", "#5f9e6e", "#4a9aa5", "#7d848f"];
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+  for (const d of ICONS[name]) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d); svg.append(path);
+  }
+  return svg;
+}
+
+// The text with @names, #tags and links in blue, as the app shows them. Built from text nodes only, never from HTML.
+function rich(node, value) {
+  const re = /(?<![\w@])@\w+|(?<!\w)#\w+|https?:\/\/\S+|\b[\w-]+\.(?:com|org|net|io|ai|co|ch|de)\/\S*/g;
+  let last = 0, m;
+  while ((m = re.exec(value))) {
+    if (m.index > last) node.append(value.slice(last, m.index));
+    node.append(el("span", "link", m[0]));
+    last = m.index + m[0].length;
+  }
+  if (last < value.length) node.append(value.slice(last));
+  return node;
+}
+
+function score(value) { return Number(value).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+function postNode(post, n) {
+  const li = el("li", "post" + (post.liked === "like" ? " liked" : ""));
+  const name = post.author || "@" + post.handle, seed = post.handle || post.author || "";
+  const avatar = el("div", "avatar", (name.replace(/^@/, "").trim()[0] || "?").toUpperCase());
+  let hash = 0; for (const c of seed) hash = (hash * 31 + c.codePointAt(0)) >>> 0;
+  avatar.style.background = AVATARS[hash % AVATARS.length];
+  const body = el("div", "body"), meta = el("div", "meta");
+  meta.append(el("span", "author", name));
+  meta.append(el("span", "handle", [post.handle && post.author ? "@" + post.handle : "", post.age].filter(Boolean).join(" · ")));
+  if (post.ad) meta.append(el("span", "badge", W.ad));
+  if (post.media && post.media !== "none") meta.append(el("span", "badge", W[post.media] || post.media));
+  meta.append(el("span", "num", String(n)));
+  body.append(meta);
+  if (post.text) body.append(rich(el("p", "text"), post.text));
+  if (post.quoted_text) {
+    const q = el("blockquote", "quote");
+    if (post.quoted_author) q.append(el("b", null, post.quoted_author + " "));
+    body.append(rich(q, post.quoted_text));
+  }
+  const foot = el("div", "foot"), actions = el("div", "actions");
+  for (const name of ["reply", "repost", "like", "views"]) {
+    const slot = el("span", name === "like" && post.liked ? (post.liked === "like" ? "on full" : "on") : null);
+    slot.append(icon(name)); actions.append(slot);
+  }
+  foot.append(actions);
+  if (typeof post.interest === "number" && !post.ad) {   // how interesting the reader found it: a bar from 0 to 1, and the figure
+    const meter = el("span", "meter" + (post.liked === "like" ? " hot" : "")), track = el("span", "track"), fill = el("span", "fill");
+    fill.style.width = `${Math.round(100 * Math.min(1, Math.max(0, post.interest)))}%`;
+    track.append(fill); meter.append(track, el("span", "val", score(post.interest)));
+    meter.title = `${W.interest} ${score(post.interest)}`;
+    foot.append(meter);
+  }
+  body.append(foot);
+  if (post.liked || (post.interest >= 0.5 && post.reason)) {   // why the robot liked it, or why it came close
+    const why = el("p", post.liked ? "why" : "why maybe");
+    if (post.liked) why.append(el("b", null, post.liked === "like" ? W.liked : W.probe));
+    if (post.reason) why.append((post.liked ? " · " : "") + post.reason);
+    body.append(why);
+  }
+  li.append(avatar, body);
+  return li;
+}
+
+function renderPosts(posts, fresh) {
+  const list = $("posts");
+  posts.forEach((post, i) => {
+    const key = JSON.stringify(post), old = rendered[i];
+    if (old && old.key === key) return;
+    const node = postNode(post, i + 1);
+    if (old) {
+      if (post.liked === "like" && old.liked !== "like") node.classList.add("just-liked");   // the moment of the like
+      old.node.replaceWith(node);
+    } else {
+      list.prepend(node);   // newest on top
+      if (!fresh) {
+        node.classList.add("new");
+        if (!CALM && node.animate) {   // it opens up and pushes the others down, instead of making them jump
+          const h = node.offsetHeight;
+          node.style.overflow = "hidden";
+          node.animate([{ height: "0px", paddingTop: "0px", paddingBottom: "0px", opacity: 0 }, { height: h + "px", opacity: 1 }],
+                       { duration: 450, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" }).onfinish = () => { node.style.overflow = ""; };
+        }
+      }
+    }
+    rendered[i] = { key, node, liked: post.liked };
+  });
+  while (list.children.length > KEEP) list.lastElementChild.remove();
+  $("stream-empty").hidden = posts.length > 0;
+}
+
+function renderTopics(digest) {
+  const body = $("topics"), topics = digest ? digest.topics : [];
+  const key = JSON.stringify([topics, digest && digest.posts, W.topics]);
+  if (key === shownTopics) return;            // rows stay in place between summaries, so hovering works
+  shownTopics = key;
+  const most = Math.max(1, ...topics.map(t => t.count));
+  body.replaceChildren(...topics.map(t => {
+    const tr = el("tr"), track = el("div", "track"), bar = el("div", "bar");
+    bar.style.width = `calc((100% - 2.4em) * ${t.count / most})`;       // room for the figure at the tip of the longest bar
+    track.append(bar, el("span", "val", String(t.count)));
+    const td = el("td"); td.append(track);
+    tr.append(el("th", null, t.name), td);
+    tr.dataset.tip = W.tip(t.name, t.count, digest.posts, Math.round(100 * t.count / Math.max(1, digest.posts)));
+    return tr;
+  }));
+  $("topics-empty").hidden = topics.length > 0;
+}
+
+// The few posts the reader rated highest so far (never an ad), best first; with a heart where the arm has liked.
+function renderPicks(posts) {
+  const best = posts.map((post, i) => ({ post, i }))
+    .filter(x => !x.post.ad && typeof x.post.interest === "number" && x.post.interest >= PICK_FROM)
+    .sort((a, b) => b.post.interest - a.post.interest || (b.post.liked === "like") - (a.post.liked === "like") || b.i - a.i).slice(0, PICKS);
+  const key = JSON.stringify([lang, best.map(x => [x.i, x.post.interest, x.post.liked, x.post.text])]);
+  if (key === shownPicks) return;
+  shownPicks = key;
+  $("picks").hidden = !best.length;
+  $("picks-list").replaceChildren(...best.map(({ post }) => {
+    const li = el("li", "pick"), heart = el("span", "heart");
+    if (post.liked === "like") heart.append(icon("like"));
+    li.append(heart, el("b", null, post.author || "@" + post.handle),
+              el("span", "line", (post.text || post.quoted_text || "").replace(/\s+/g, " ")), el("span", "val", score(post.interest)));
+    return li;
+  }));
+}
+
+function clock(seconds) { return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; }
+
+// What the arm is doing right now, in the language of the page.
+function now(activity) {
+  if (!activity || lang !== "de") return activity || "";
+  if (NOW_DE[activity]) return NOW_DE[activity];
+  for (const [start, word] of NOW_DE_START) if (activity.startsWith(start)) return word + activity.slice(start.length);
+  return activity;
+}
+
+function render(s) {
+  W = WORDS[s.lang] || WORDS.en; lang = WORDS[s.lang] ? s.lang : "en";
+  document.documentElement.lang = lang;
+  document.title = s.title; text($("title"), s.title);
+  for (const [id, word] of [["cam-title", W.eye], ["stream-title", W.stream], ["stream-aside", W.meter], ["stream-empty", W.noPosts],
+                            ["l-posts", W.posts], ["l-photos", W.photos], ["l-ads", W.ads], ["l-rate", W.rate], ["l-clock", W.elapsed],
+                            ["digest-title", W.digest], ["topics-title", W.topics], ["topics-empty", W.noTopics], ["picks-title", W.picks],
+                            ["no-photo", W.noPhoto]]) text($(id), word);
+  $("photo").alt = W.alt;
+
+  const fresh = s.run !== run || (s.posts || []).length < rendered.length;   // another run, or a replay starting over
+  if (fresh) { run = s.run; rendered = []; $("posts").replaceChildren(); shownPhoto = null; shownPicks = null; }
+  const live = s.run && !s.over;
+  $("status").classList.toggle("on", !!live);
+  text($("status-text"), !s.run ? W.waiting : s.mode === "replay" ? W.replay : live ? W.running : W.over);
+  text($("clock"), s.run ? clock(s.elapsed_s) : "0:00");
+
+  const latest = s.run ? s.latest : null;
+  $("photo").hidden = !latest; $("no-photo").hidden = !!latest;
+  if (latest && latest.url !== shownPhoto) {  // load first, then swap: no blank frame in between
+    shownPhoto = latest.url;
+    const next = new Image();
+    next.onload = () => { if (shownPhoto === latest.url) $("photo").src = latest.url; };
+    next.src = latest.url;
+  }
+  const found = latest ? JSON.stringify(latest.box) : "null";
+  if (found !== JSON.stringify(box)) { box = latest ? latest.box : null; place(); }
+  const reading = !!latest && latest.feed === null;
+  text($("now"), live && s.mode === "live" ? now(s.activity) || W.running : "");
+  text($("photo-name"), latest ? `${W.photo} ${s.photos}` + (reading ? ` · ${W.reading}` : "") : "");
+  $("scan").hidden = !reading;
+  $("chip").hidden = !(latest && latest.feed === false); text($("chip"), W.noFeed);
+
+  const posts = s.posts || [];
+  renderPosts(posts, fresh);
+  const likes = posts.filter(p => p.liked === "like").length, probes = posts.filter(p => p.liked === "probe").length;
+  text($("n-posts"), posts.length.toLocaleString(lang));
+  text($("n-photos"), (s.photos || 0).toLocaleString(lang));
+  text($("n-likes"), (likes || probes).toLocaleString(lang));
+  text($("l-likes"), !likes && probes ? W.probes : W.likes);   // a rehearsal only hovers over the hearts
+  text($("n-ads"), posts.length ? `${Math.round(100 * s.ads / posts.length)} %` : "–");
+  const minutes = (s.elapsed_s || 0) / 60;
+  text($("n-rate"), posts.length && minutes >= 0.5 ? (posts.length / minutes).toLocaleString(lang, { maximumFractionDigits: 1 }) : "–");
+
+  const d = s.digest;
+  $("headline").hidden = !d; text($("headline"), d ? d.headline : "");
+  text($("summary"), d ? d.summary : W.digestWait(MIN_POSTS));
+  $("summary").className = d ? "summary" : "summary empty";
+  text($("digest-note"), d ? W.asOf(d.posts) : "");
+  renderTopics(d);
+  renderPicks(posts);
+}
+
+async function tick() {
+  try {
+    const answer = await fetch("/state", { cache: "no-store" });
+    render(await answer.json());
+  } catch (e) {
+    $("status").classList.remove("on"); text($("status-text"), W.lost);
+  }
+}
+const asked = new URLSearchParams(location.search).get("theme");   // ?theme=dark or ?theme=light: for a projector
+if (asked === "dark" || asked === "light") document.documentElement.dataset.theme = asked;
+tick(); setInterval(tick, 1000);
+$("photo").addEventListener("load", place);
+new ResizeObserver(place).observe($("photo").parentElement);
+
+// hover on a topic row: the figures in words
+const tip = $("tip");
+$("topics").addEventListener("mousemove", e => {
+  const row = e.target.closest("tr");
+  tip.hidden = !row; if (!row) return;
+  tip.textContent = row.dataset.tip;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = e.clientY + 16 + "px";
+});
+$("topics").addEventListener("mouseleave", () => { tip.hidden = true; });
+
+// t: light / dark by hand; f: full screen
+addEventListener("keydown", e => {
+  if (e.key === "t") {
+    const dark = getComputedStyle(document.documentElement).colorScheme === "dark";
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
+  }
+  if (e.key === "f") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+});
+</script>
+</body>
+</html>

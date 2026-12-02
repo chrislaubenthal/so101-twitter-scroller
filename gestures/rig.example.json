@@ -1,0 +1,36 @@
+{
+ "follower_port": "/dev/tty.usbmodemXXXXXXXX",
+ "leader_port": "/dev/tty.usbmodemYYYYYYYY",
+ "camera_rotate": 90,
+ "phone": {
+  "name": "iPhone 16 Pro",
+  "screen_pt": [
+   402,
+   874
+  ],
+  "mm_per_pt": 0.1657,
+  "bottom_mm": 20.0,
+  "page_top_pt": [
+   60,
+   0,
+   30,
+   95
+  ],
+  "x_app": {
+   "row_first": 0.156,
+   "row_pitch": [
+    0.16,
+    0.179
+   ],
+   "heart": 2,
+   "heart_aim": 0.028,
+   "row_tol": 0.02,
+   "row_fit": 0.012,
+   "row_half": 0.017,
+   "back_arrow": [
+    0.068,
+    0.087
+   ]
+  }
+ }
+}

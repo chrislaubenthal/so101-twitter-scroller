@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Robo-Feed">
+<title>Robo-Feed</title>
+<style>
+  :root { --ink: #0f1419; --dim: #536471; --line: #eff3f4; --rim: #cfd9de; --blue: #1d9bf0; --pink: #f91880;
+          --font: -apple-system, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif; }
+  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; color: var(--ink);
+         -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; font: 17px/21px var(--font); }
+  [hidden] { display: none !important; }
+  #sheet { position: fixed; left: 0; top: 0; display: block; touch-action: none; }
+  #probe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) 0; }
+
+  /* ---- the feed: built like the timeline of the X app, measured off screenshots of it (402 points wide) */
+  #app { position: fixed; inset: 0; overflow: hidden; cursor: pointer; background: #fff; }
+  .screen { position: absolute; inset: 0; background: #fff; transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
+  .screen.away { transform: translateX(100%); }
+  .scroll { position: absolute; inset: 0; overflow-y: scroll; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain; touch-action: pan-y; }
+  .bar { position: absolute; left: 0; right: 0; top: 0; background: rgba(255, 255, 255, .96); border-bottom: 1px solid var(--line);
+         transition: transform .22s ease; z-index: 3; }
+  .bar.gone { transform: translateY(-101%); }
+  #home-bar { height: 101px; }
+  #home-bar .me { position: absolute; left: 20px; top: 8px; width: 32px; height: 32px; border-radius: 50%; background: #c9d2d8; }
+  #home-bar .logo { position: absolute; left: 50%; top: 10px; width: 28px; height: 28px; margin-left: -14px; }
+  #home-bar .tabs { position: absolute; left: 0; right: 0; top: 57px; height: 44px; display: flex; align-items: center;
+                    font-weight: 700; font-size: 16px; color: var(--dim); white-space: nowrap; }
+  #home-bar .tabs span { margin-left: 25px; position: relative; }
+  #home-bar .tabs .on { color: var(--ink); }
+  #home-bar .tabs .on::after { content: ""; position: absolute; left: -12px; right: -12px; bottom: -11px; height: 3px; background: var(--ink); border-radius: 2px; }
+  .nav { height: 44px; }
+  .nav .back { position: absolute; left: 6px; top: 0; width: 42px; height: 44px; }
+  .nav .back svg { position: absolute; left: 11px; top: 12px; width: 20px; height: 20px; }
+  .nav .title { position: absolute; left: 60px; right: 60px; top: 0; line-height: 44px; text-align: center; font-weight: 700; }
+  .nav .dots { position: absolute; right: 18px; top: 0; line-height: 40px; font-weight: 700; letter-spacing: 1px; }
+  #compose { position: absolute; right: 9px; bottom: 14px; width: 56px; height: 56px; border-radius: 50%; background: var(--blue);
+             z-index: 4; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+  #compose::before, #compose::after { content: ""; position: absolute; left: 50%; top: 50%; background: #fff; border-radius: 1px; }
+  #compose::before { width: 18px; height: 2.5px; margin: -1.25px 0 0 -9px; }
+  #compose::after { width: 2.5px; height: 18px; margin: -9px 0 0 -1.25px; }
+
+  .post { position: relative; padding: 11px 17px 0 65px; border-bottom: 1px solid var(--line); }
+  .post .face { position: absolute; left: 10px; top: 11px; width: 46px; height: 46px; border-radius: 50%; color: #fff;
+                font: 700 19px/46px var(--font); text-align: center; }
+  .post .who { display: flex; align-items: center; white-space: nowrap; overflow: hidden; padding-right: 26px; }
+  .post .name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+  .post .seal { flex: none; width: 17px; height: 17px; margin-left: 3px; }
+  .post .handle { color: var(--dim); margin-left: 5px; flex-shrink: 2; overflow: hidden; text-overflow: ellipsis; }
+  .post .age { color: var(--dim); flex: none; }
+  .post .ai { position: absolute; right: 12px; top: 13px; width: 17px; height: 17px; }
+  .post .text { white-space: pre-wrap; overflow-wrap: break-word; }
+  .post .text b, .more { color: var(--blue); font-weight: 400; }
+  .post .adtag { color: var(--dim); font-size: 15px; position: absolute; right: 38px; top: 11px; }
+  .media { margin-top: 10px; border: 1px solid var(--rim); border-radius: 16px; overflow: hidden; position: relative; }
+  .media .clip { position: absolute; left: 10px; bottom: 9px; background: rgba(0, 0, 0, .72); color: #fff; font: 600 12px/18px var(--font);
+                 padding: 0 5px; border-radius: 4px; }
+  .media .caption { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; color: #fff; font: 800 22px/26px var(--font); padding: 0 20px; }
+  .card { display: flex; align-items: center; padding: 12px; gap: 11px; }
+  .card .mark { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--rim); flex: none; font: 800 20px/40px var(--font); text-align: center; }
+  .card .what { flex: 1; min-width: 0; }
+  .card .what div:first-child { font-weight: 600; }
+  .card .what div:last-child { color: var(--dim); font-size: 15px; }
+  .card .what em { color: #00a36c; font-style: normal; }
+  .card svg { width: 110px; height: 40px; flex: none; }
+  .quote { margin-top: 10px; border: 1px solid var(--rim); border-radius: 16px; padding: 11px 13px; }
+  .quote .who { padding-right: 0; }
+  .quote .tiny { width: 20px; height: 20px; border-radius: 50%; margin-right: 6px; flex: none; }
+  .acts { position: relative; height: 19px; margin: 11px -17px 11px -65px; color: var(--dim); font-size: 14px; line-height: 19px; }
+  .act { position: absolute; top: -10px; height: 39px; }
+  .act svg { position: absolute; left: 0; top: 10px; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8;
+             stroke-linecap: round; stroke-linejoin: round; }
+  .act span { position: absolute; left: 25px; top: 10px; }
+  .act.like.on { color: var(--pink); }
+  .act.like.on svg { fill: var(--pink); }
+  .act.like.pop svg { animation: pop .3s ease; }
+  .act.mark.on svg { fill: var(--blue); stroke: var(--blue); }
+  @keyframes pop { 40% { transform: scale(1.35); } }
+
+  /* ---- an opened post */
+  .detail .head { display: flex; align-items: center; padding: 12px 16px 8px; }
+  .detail .head .face { position: static; flex: none; margin-right: 10px; }
+  .detail .head .name { font-weight: 700; }
+  .detail .head .handle { color: var(--dim); margin: 0; }
+  .detail .body { padding: 0 16px; }
+  .detail .stamp { color: var(--dim); font-size: 15px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .detail .stamp b { color: var(--ink); }
+  .detail .acts { margin: 11px 0; }
+  .detail .sort { padding: 12px 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-weight: 700; font-size: 15px; }
+  .reply-field { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; background: #fff; border-top: 1px solid var(--line); z-index: 3; }
+  .reply-field div { position: absolute; left: 60px; right: 16px; top: 9px; height: 34px; border-radius: 17px; background: var(--line);
+                     color: var(--dim); line-height: 34px; padding-left: 14px; font-size: 16px; }
+  .reply-field i { position: absolute; left: 16px; top: 10px; width: 32px; height: 32px; border-radius: 50%; background: #c9d2d8; }
+
+  /* ---- a picture opened full screen, and the sheets that slide up */
+  #viewer { background: #000; color: #fff; }
+  #viewer .nav { background: transparent; border: 0; }
+  #viewer .picture { position: absolute; left: 0; right: 0; top: 96px; height: 300px; }
+  #viewer .under { position: absolute; left: 16px; right: 16px; top: 416px; }
+  #viewer .acts { color: #fff; margin: 16px 0; }
+  #veil { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); z-index: 6; }
+  #menu { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 16px 16px 0 0; padding: 14px 20px 26px; }
+  #menu div { padding: 13px 0; font-size: 18px; }
+  #menu .cancel { margin-top: 8px; text-align: center; border: 1px solid var(--rim); border-radius: 22px; font-weight: 700; padding: 10px 0; }
+  #composer { z-index: 7; }
+  #composer .cancel { position: absolute; left: 16px; top: 0; line-height: 44px; }
+  #composer .send { position: absolute; right: 16px; top: 7px; line-height: 30px; padding: 0 16px; border-radius: 15px; background: #8ecdf8; color: #fff; font-weight: 700; }
+  #composer .hint { position: absolute; left: 66px; top: 58px; color: var(--dim); font-size: 19px; }
+</style>
+</head>
+<body>
+<canvas id="sheet"></canvas>
+<div id="probe"></div>
+
+<div id="app" hidden>
+  <div class="screen" id="home">
+    <div class="scroll" id="timeline"></div>
+    <div class="bar" id="home-bar">
+      <div class="me"></div>
+      <svg class="logo" viewBox="0 0 28 28"><rect x="4" y="7" width="20" height="16" rx="5" fill="#0f1419"/><circle cx="10.5" cy="15" r="2.2" fill="#fff"/><circle cx="17.5" cy="15" r="2.2" fill="#fff"/><path d="M14 7V3.5" stroke="#0f1419" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <div class="tabs"><span class="on">For you</span><span>Following</span><span>Robots</span><span>Markets</span><span>+</span></div>
+    </div>
+    <div id="compose"></div>
+  </div>
+  <div class="screen detail away" id="detail">
+    <div class="scroll" id="detail-scroll"></div>
+    <div class="bar nav" id="detail-bar">
+      <div class="back"><svg viewBox="0 0 20 20"><path d="M17 10H4m6-6l-6 6 6 6" fill="none" stroke="#0f1419" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="title">Post</div><div class="dots">···</div>
+    </div>
+    <div class="reply-field"><i></i><div>Post your reply</div></div>
+  </div>
+  <div class="screen away" id="viewer">
+    <div class="bar nav">
+      <div class="back"><svg viewBox="0 0 20 20"><path d="M17 10H4m6-6l-6 6 6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="dots">···</div>
+    </div>
+    <div class="picture"></div>
+    <div class="under"></div>
+  </div>
+  <div id="veil" hidden><div id="menu"></div></div>
+  <div class="screen away" id="composer">
+    <div class="bar nav"><div class="cancel">Cancel</div><div class="send">Post</div></div>
+    <div class="hint">What's happening?</div>
+  </div>
+</div>
+
+<script>
+// The phone's side of tools/phone.py. It shows the scene the computer asks for and reports every touch with
+// its own clock. Scenes on the canvas: "rings" (the measuring sheet: nine guide rings, a black dot at the last
+// touch), "blank" (a white sheet, nothing changes; with {dark: true} a black one, for a phone left waiting),
+// "grid" (dots at known places, for the camera).
+// Scene "feed": a timeline built like the X app's, with the same buttons in the same places and the same
+// reactions to a touch, filled with invented posts. It also reports where everything is on the screen.
+"use strict";
+const DOT = 21;                       // radius of the touch dot in points: 7 mm across on an iPhone
+const RING_X = [0.08, 0.5, 0.92];     // where the nine guide rings sit, as fractions of the page: close to the
+const RING_Y = [0.07, 0.5, 0.90];     // rim, so the map reaches the Back arrow at the top left of the X app
+const GRID_X = [0.10, 0.30, 0.50, 0.70, 0.90];
+const GRID_Y = [0.05, 0.16, 0.27, 0.38, 0.50, 0.62, 0.73, 0.84, 0.95];
+const GRID_DOT = 5;                   // radius of a pattern dot in points
+
+const $ = id => document.getElementById(id);
+const canvas = $("sheet"), g = canvas.getContext("2d"), app = $("app");
+let scene = "rings", serial = 0, args = {}, cleared = -1, version = null, view = {};
+let dot = null, busy = false, again = false;
+const pending = [];                   // reports the computer has not got yet
+
+function stamp(e) {                   // when the event happened, on this phone's clock, in ms since 1970
+  const now = Date.now();
+  let t = e && e.timeStamp ? (e.timeStamp > 1e11 ? e.timeStamp : performance.timeOrigin + e.timeStamp) : now;
+  if (!(Math.abs(t - now) < 2000)) t = now;
+  return t;
+}
+function report(k, more, e) {
+  pending.push(Object.assign({k, t: stamp(e)}, more));
+  if (pending.length > 6000) pending.splice(0, pending.length - 6000);
+}
+
+// ============================================================ the canvas scenes
+function draw() {
+  const w = innerWidth, h = innerHeight, k = devicePixelRatio || 1;
+  canvas.width = Math.round(w * k); canvas.height = Math.round(h * k);
+  canvas.style.width = w + "px"; canvas.style.height = h + "px";
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.fillStyle = scene === "blank" && args.dark ? "#000" : "#fff"; g.fillRect(0, 0, w, h);   // dark: a screen at rest
+  view = {};
+  if (scene === "rings") {
+    g.strokeStyle = "#c4c4c4"; g.fillStyle = "#b0b0b0"; g.lineWidth = 1.5;
+    g.font = "13px -apple-system, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    RING_Y.forEach((fy, r) => RING_X.forEach((fx, c) => {
+      g.beginPath(); g.arc(fx * w, fy * h, DOT + 5, 0, 2 * Math.PI); g.stroke();
+      g.fillText(String(3 * r + c + 1), fx * w, fy * h);
+    }));
+    if (dot) { g.fillStyle = "#000"; g.beginPath(); g.arc(dot.x, dot.y, DOT, 0, 2 * Math.PI); g.fill(); }
+  } else if (scene === "grid") {
+    const dots = [], xs = args.xs || GRID_X, ys = args.ys || GRID_Y, r = args.r || GRID_DOT;
+    g.fillStyle = "#000";
+    ys.forEach(fy => xs.forEach(fx => {
+      const x = Math.round(fx * w), y = Math.round(fy * h);
+      g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill();
+      dots.push([x, y]);
+    }));
+    view = {dots, r};
+  }
+}
+
+canvas.addEventListener("pointerdown", e => {
+  if (scene === "rings") { dot = {x: e.clientX, y: e.clientY}; draw(); }
+  report("down", {x: e.clientX, y: e.clientY}, e);
+  sync();
+});
+canvas.addEventListener("pointermove", e => {
+  if (e.pointerType === "mouse" && !e.buttons) return;
+  if (scene === "rings") { dot = {x: e.clientX, y: e.clientY}; draw(); }
+  report("move", {x: e.clientX, y: e.clientY}, e);
+});
+for (const name of ["pointerup", "pointercancel"])
+  canvas.addEventListener(name, e => {
+    if (scene === "rings" && name === "pointerup") { dot = {x: e.clientX, y: e.clientY}; draw(); }
+    report(name === "pointerup" ? "up" : "cancel", {x: e.clientX, y: e.clientY}, e);
+    sync();
+  });
+for (const name of ["touchstart", "touchmove", "gesturestart", "contextmenu", "dblclick"])
+  canvas.addEventListener(name, e => e.preventDefault(), {passive: false});
+
+// ============================================================ the feed
+const ICON = {
+  reply: '<path d="M4 9.5a6 6 0 016-6h1a6 6 0 013 11.2L9.5 17v-2.3A6 6 0 014 9.5z"/>',
+  repost: '<path d="M4 12V7.5A2.5 2.5 0 016.5 5H14m0 0l-2.5-2.5M14 5l-2.5 2.5M16 8v4.5a2.5 2.5 0 01-2.5 2.5H6m0 0l2.5 2.5M6 15l2.5-2.5"/>',
+  like: '<path d="M10 16.5S3.5 12.8 3.5 8.2A3.4 3.4 0 0110 6.7a3.4 3.4 0 016.5 1.5c0 4.6-6.5 8.3-6.5 8.3z"/>',
+  views: '<path d="M5 16V10M10 16V4M15 16V8"/>',
+  mark: '<path d="M5.5 3.5h9v13L10 13.2 5.5 16.5z"/>',
+  share: '<path d="M10 13V3.5m0 0L6.5 7M10 3.5L13.5 7M4.5 12v3a1.5 1.5 0 001.5 1.5h8a1.5 1.5 0 001.5-1.5v-3"/>',
+};
+const ACT_X = {reply: 62.5, repost: 131, like: 201, views: 270.5, mark: 339, share: 372};      // left rim of each icon's box, points
+const ACT_W = {reply: 60, repost: 62, like: 62, views: 62, mark: 26, share: 26};                  // how wide each one listens
+const SEAL = '<svg class="seal" viewBox="0 0 20 20"><path fill="#1d9bf0" d="M10 1.5l2 1.4 2.4-.2.9 2.3 2 1.3-.5 2.4 1 2.2-1.7 1.7.1 2.4-2.3.8-1.2 2.1-2.4-.5L10 18.5l-2.3-1.1-2.4.5-1.2-2.1-2.3-.8.1-2.4L.2 10.9l1-2.2-.5-2.4 2-1.3.9-2.3 2.4.2z"/><path d="M6.3 10.2l2.5 2.5 4.9-5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const AI = '<svg class="ai" viewBox="0 0 18 18"><circle cx="9" cy="9" r="6" fill="none" stroke="#0f1419" stroke-width="1.8"/><path d="M4 15L14 3" stroke="#0f1419" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const HUES = ["#1d9bf0", "#7856ff", "#00ba7c", "#ff7a00", "#f4212e", "#536471", "#b8860b", "#0f766e", "#be185d", "#4d7c0f"];
+
+// Invented people and invented posts. `topic` is what the post is about; the first six are the ones this
+// page calls interesting. Long texts get cut with "Show more", as the app does.
+const PEOPLE = [
+  ["Mara Lindqvist", "maralind", 1], ["Deshawn Okoro", "dokoro_builds", 1], ["Ines Carvalho", "inesc", 0], ["Tobias Wenger", "twenger", 1],
+  ["Priya Raman", "priyaraman", 1], ["Field Notes Robotics", "fieldnotesbot", 1], ["Kenji Morita", "kmorita", 0], ["Lukas Brandt", "lbrandt_", 1],
+  ["Open Bench", "openbench", 1], ["Sofia Marchetti", "sofiam", 0], ["The Margin Letter", "marginletter", 1], ["Ayo Bankole", "ayobankole", 1],
+  ["Hannah Weiss", "hweiss", 0], ["Rafael Dominguez", "rafadom", 1], ["Second Thought", "secondthought", 1], ["Nora Fjeld", "norafjeld", 0],
+  ["Daily Pitch", "dailypitch", 1], ["Zoe Tanaka", "zoetanaka", 0], ["Capitol Wire", "capitolwire", 1], ["Emil Sørensen", "emilsor", 0],
+];
+const POSTS = [
+  ["robotics", "Spent the weekend teaching a six dollar servo arm to fold a towel. It took 400 demonstrations and it still folds like a toddler, but it folds. The gap between a demo and a product is all the boring cases."],
+  ["robotics", "Hot take from the lab: most manipulation failures are not perception failures. The arm saw the cup. It just arrived two millimetres late and three degrees wrong."],
+  ["robotics", "We open sourced our gripper today. Three printed parts, one bearing, no proprietary screws. Build files and a wiring diagram are in the repo.\n\nThe first version cracked at the hinge after 2,000 cycles. This one is at 60,000 and counting. What changed: we stopped fighting the layer lines and turned the part on its side, added a fillet nobody would notice, and swapped the spring for a flexure. It is uglier and it works."],
+  ["hardware", "Reminder that a 3D printer is a tool for making jigs, and jigs are what make the real part. My best print this year is a block of plastic with two holes in it."],
+  ["hardware", "Teardown thread: the new mini PC everyone is buying. One heat pipe, soldered RAM, and a power stage that runs at 96 degrees under load. Details below."],
+  ["hardware", "Finally measured it instead of arguing about it. Same motor, same load, three drivers. The cheap one is fine until 60 percent duty and then the current ripple doubles.\n\nSetup: a brushless gimbal motor on a torque stand, 24 volt supply, current probe on one phase, encoder for speed. Each driver got the same tuning session of twenty minutes. Plots attached. The expensive board wins on noise and loses badly on price per amp, and the middle one is the one I would actually buy."],
+  ["ai", "The most useful prompt I wrote this month was four lines long. The least useful was two pages. Length is not effort."],
+  ["ai", "Ran the same benchmark five times with different seeds. The leaderboard order changed three times. Please report variance."],
+  ["ai", "Small models are having a moment. We replaced a hosted call with a 300 megabyte model on the device: latency went from 1.8 seconds to 90 milliseconds and the bill went to zero.\n\nIt is worse at the long tail and we know exactly where: rare product names, sarcasm, and anything with a negation in the second clause. For those we still fall back to the big one, about four percent of traffic. The trick was not the model, it was measuring which four percent."],
+  ["investing", "Twenty years of statements and the lesson fits in a sentence: the fees were certain, the outperformance was not."],
+  ["investing", "Earnings season in one chart. Revenue up 11 percent, guidance flat, stock down 9 percent. The market does not pay for the quarter, it pays for the next eight."],
+  ["investing", "People ask what I would tell my 25 year old self about money. Three things, and none of them is a stock pick.\n\nOne: your savings rate matters more than your returns for the first decade. Two: the portfolio you can hold through a 40 percent drawdown beats the optimal one you sell at the bottom. Three: write down why you bought something on the day you buy it, because your memory will flatter you later."],
+  ["philosophy", "Seneca wrote that we suffer more in imagination than in reality. He wrote it from a villa, which does not make it less true."],
+  ["philosophy", "A useful question for any strong opinion you hold: what would have to be true for you to change your mind? If nothing would, it is not an opinion."],
+  ["philosophy", "The map is not the territory, but nobody ever crossed a mountain range by refusing to look at maps.\n\nModels are wrong in ways you can list. That is their virtue. Intuition is wrong in ways you cannot list, and it feels exactly like being right. So use the model, write down where it fails, and keep the list next to it."],
+  ["advice", "Advice I got at 22 and ignored until 35: go to bed. Almost nothing you decide after midnight survives breakfast."],
+  ["advice", "If a task takes two minutes, do it now. If it takes two hours, put it in the calendar. The list in between is where things go to die."],
+  ["advice", "Things that made my thirties better, in order of cost. Walking 40 minutes a day: free. Saying no without a reason: free. A good chair: 400. A therapist: more than the chair and worth it.\n\nThe pattern is that the cheap ones are all about attention. Nobody sells them, so nobody reminds you, and they are the first to go when you are busy."],
+  ["sports", "Three goals in eleven minutes. The away end is empty and the coach is looking at his shoes."],
+  ["sports", "Transfer window rumour mill: the striker everyone wants has reportedly agreed terms. Fee said to be a club record."],
+  ["sports", "That is the fourth overtime game this week. Somebody check on the referees."],
+  ["politics", "The committee vote has been moved to Thursday. Both sides claim they have the numbers."],
+  ["politics", "New poll out this morning: the gap narrowed to three points, inside the margin of error. Expect a week of confident headlines about it."],
+  ["celebrity", "The red carpet looks are in and one of them is a dress made of zip ties. Fashion is fine."],
+  ["celebrity", "She said yes! Congratulations to the happy couple, who met on set two years ago."],
+  ["meme", "My code: works. Me: does not touch it. My code, one hour later: no longer works."],
+  ["meme", "Nobody:\nMy cat at 4 am: have you considered that everything on this shelf should be on the floor"],
+  ["food", "Made the three day ramen. It tastes like the one day ramen but I respect it more."],
+  ["travel", "Gate changed twice, flight delayed three hours, and the announcement is a recording of a man apologising in four languages."],
+  ["travel", "Sunrise over the pass this morning. Worth the 5 am start, barely."],
+];
+const ADS = [
+  ["Lumen Bank", "lumenbank", "Tired of fees? Open an account in five minutes and get your first three months free.", "Open account"],
+  ["Stride Shoes", "strideshoes", "The trail shoe our testers refused to give back. Free returns for 100 days.", "Shop now"],
+  ["Kite Courses", "kitecourses", "Learn spreadsheets properly in two weekends. 40,000 people already have.", "Learn more"],
+];
+const SCENES_OF = {   // what a picture shows, drawn with gradients: [css background, caption]
+  robotics: ["linear-gradient(160deg,#1e293b,#475569 55%,#94a3b8)", ""], hardware: ["linear-gradient(135deg,#f8fafc,#cbd5e1 60%,#64748b)", ""],
+  ai: ["radial-gradient(circle at 30% 30%,#a78bfa,#312e81 70%)", ""], investing: ["linear-gradient(180deg,#ecfdf5,#a7f3d0)", ""],
+  sports: ["linear-gradient(170deg,#166534,#22c55e 60%,#bbf7d0)", ""], travel: ["linear-gradient(180deg,#fde68a,#fb923c 45%,#7c2d12)", ""],
+  food: ["radial-gradient(circle at 50% 60%,#fed7aa,#c2410c 75%)", ""], celebrity: ["linear-gradient(135deg,#fbcfe8,#be185d)", ""],
+  meme: ["linear-gradient(135deg,#0f172a,#1e1b4b)", "WHEN IT WORKS ON THE FIRST TRY"], politics: ["linear-gradient(180deg,#e2e8f0,#94a3b8)", ""],
+  philosophy: ["linear-gradient(180deg,#f5f5f4,#d6d3d1)", ""], advice: ["linear-gradient(135deg,#fef3c7,#fcd34d)", ""],
+};
+const CUT_AT = 250;                   // characters a post may have before it is cut with "Show more"
+
+function rng(seed) {                  // small seeded generator: the same seed gives the same feed
+  let a = (seed >>> 0) + 0x9e3779b9;
+  return () => { a |= 0; a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+                 t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function short(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + "M" : n >= 1000 ? (n / 1000).toFixed(n >= 1e4 ? 0 : 1).replace(".0", "") + "K" : String(n); }
+function esc(s) { return s.replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c])); }
+function rich(s) { return esc(s).replace(/([$#@][A-Za-z][\w]*)/g, "<b>$1</b>"); }
+
+let posts = [], byId = {}, feed = {screen: "home", open: null, dirty: true, quiet: 0, moving: false};
+
+function makePosts(seed, count) {
+  const r = rng(seed), list = [];
+  let pool = [];
+  for (let i = 0; i < count; i++) {
+    if (!pool.length) pool = POSTS.map((_, k) => k).sort(() => r() - 0.5);
+    const ad = i % 9 === 6;
+    const person = PEOPLE[Math.floor(r() * PEOPLE.length)];
+    let post;
+    if (ad) {
+      const a = ADS[Math.floor(r() * ADS.length)];
+      post = {topic: "ad", name: a[0], handle: a[1], seal: 2, text: a[2], button: a[3], media: "ad"};
+    } else {
+      const [topic, text] = POSTS[pool.pop()];
+      const roll = r();
+      post = {topic, name: person[0], handle: person[1], seal: person[2], text,
+              media: roll < 0.24 ? "image" : roll < 0.32 ? "video" : roll < 0.40 ? "card" : roll < 0.50 ? "quote" : "none"};
+      if (post.media === "quote") { const q = POSTS[Math.floor(r() * POSTS.length)], qp = PEOPLE[Math.floor(r() * PEOPLE.length)];
+                                    post.quote = {name: qp[0], handle: qp[1], text: q[1].split("\n")[0].slice(0, 150)}; }
+    }
+    post.id = i;
+    post.age = ad ? "" : [Math.ceil(r() * 55) + "m", Math.ceil(r() * 23) + "h", Math.ceil(r() * 6) + "d"][Math.floor(r() * 3)];
+    post.long = post.text.length > CUT_AT;
+    post.opens = post.long && r() < 0.3;          // some long posts open as a page instead of unfolding in place
+    post.expanded = false; post.liked = false; post.marked = false;
+    post.n = {reply: Math.floor(r() * 90), repost: Math.floor(r() * 400), like: Math.floor(Math.pow(r(), 2) * 9000) + 3, views: Math.floor(r() * 9e5) + 500};
+    post.hue = HUES[Math.floor(r() * HUES.length)];
+    post.interest = ["robotics", "hardware", "ai", "investing", "philosophy", "advice"].includes(post.topic) ? 0.9 : post.topic === "ad" ? 0 : 0.1;
+    list.push(post);
+  }
+  return list;
+}
+
+function shownText(post) {            // the text as the timeline shows it: cut at a word, if it is long and not unfolded
+  if (!post.long || post.expanded) return post.text;
+  const cut = post.text.lastIndexOf(" ", CUT_AT);
+  return post.text.slice(0, cut > 0 ? cut : CUT_AT).replace(/[\s.,;:]+$/, "") + "...";
+}
+function mediaHtml(post, tall) {
+  if (post.media === "image" || post.media === "video" || post.media === "ad") {
+    const [bg, caption] = SCENES_OF[post.topic] || ["linear-gradient(135deg,#334155,#0f172a)", ""];
+    const h = post.media === "ad" ? 150 : tall ? 300 : 190 + (post.id % 3) * 45;
+    return `<div class="media" data-act="${post.media === "ad" ? "open" : "viewer"}"><div style="height:${h}px;background:${bg}"></div>` +
+           (caption ? `<div class="caption">${caption}</div>` : "") + (post.media === "video" ? `<div class="clip">0:${10 + post.id % 49}</div>` : "") +
+           (post.media === "ad" ? `<div style="background:#7a6f00;color:#fff;font-weight:600;padding:12px 16px">${post.button}<span style="float:right">›</span></div>` : "") + `</div>`;
+  }
+  if (post.media === "card") {
+    const up = post.id % 2 === 0, pts = Array.from({length: 12}, (_, i) => `${i * 10},${up ? 34 - i * 2.4 - (i * 7 % 5) : 8 + i * 2.2 + (i * 5 % 6)}`).join(" ");
+    return `<div class="media card" data-act="open"><div class="mark" style="color:${post.hue}">${post.name[0]}</div><div class="what"><div>${esc(post.name.split(" ")[0])} Index</div>` +
+           `<div>IDX <b style="color:var(--ink)">${(120 + post.id * 7 % 300)},${10 + post.id % 80} $</b> <em style="color:${up ? "#00a36c" : "#f4212e"}">${up ? "+" : "-"}${1 + post.id % 6},${post.id % 9}0 %</em></div></div>` +
+           `<svg viewBox="0 0 110 40"><polyline points="${pts}" fill="none" stroke="${up ? "#00a36c" : "#f4212e"}" stroke-width="2"/></svg></div>`;
+  }
+  if (post.media === "quote")
+    return `<div class="quote" data-act="open"><div class="who"><div class="tiny" style="background:${HUES[(post.id + 3) % HUES.length]}"></div><span class="name">${esc(post.quote.name)}</span>` +
+           `${SEAL}<span class="handle">@${post.quote.handle}</span></div><div class="text">${rich(post.quote.text)}</div></div>`;
+  return "";
+}
+function actsHtml(post, wide) {
+  const order = wide ? ["reply", "repost", "like", "mark", "share"] : ["reply", "repost", "like", "views", "mark", "share"];
+  return `<div class="acts">` + order.map((k, i) => {
+    const x = wide ? 16 + i * 88 : ACT_X[k], on = (k === "like" && post.liked) || (k === "mark" && post.marked) ? " on" : "";
+    const count = k in post.n ? `<span>${short(post.n[k] + (k === "like" && post.liked ? 1 : 0))}</span>` : "";
+    return `<div class="act ${k}${on}" data-act="${k}" style="left:${x - 8}px;width:${wide ? 70 : ACT_W[k]}px"><svg viewBox="0 0 20 20" style="left:8px">${ICON[k]}</svg>` +
+           count.replace("<span>", '<span style="left:33px">') + `</div>`;
+  }).join("") + `</div>`;
+}
+function postHtml(post) {
+  return `<div class="post" data-id="${post.id}" data-act="open"><div class="face" data-act="open" style="background:${post.hue}">${post.name[0]}</div>` +
+    `<div class="who"><span class="name">${esc(post.name)}</span>${post.seal ? SEAL : ""}<span class="handle">@${post.handle}</span>` +
+    (post.age ? `<span class="age">&nbsp;· ${post.age}</span>` : "") + `</div>` + (post.topic === "ad" ? `<div class="adtag">Ad</div>` : "") + AI +
+    `<div class="text">${rich(shownText(post))}${post.long && !post.expanded ? ` <span class="more" data-act="more">Show more</span>` : ""}</div>` +
+    mediaHtml(post, false) + actsHtml(post, false) + `</div>`;
+}
+function detailHtml(post) {
+  const replies = Array.from({length: 4}, (_, i) => { const p = PEOPLE[(post.id * 3 + i * 5) % PEOPLE.length];
+    return `<div class="post"><div class="face" style="background:${HUES[(post.id + i) % HUES.length]}">${p[0][0]}</div><div class="who"><span class="name">${esc(p[0])}</span>` +
+           `<span class="handle">@${p[1]}</span><span class="age">&nbsp;· ${i + 1}h</span></div><div class="text">${["Agreed, and the second point is the one people skip.", "Saving this.", "Counterpoint: it depends entirely on the load.", "This is the way."][i]}</div>` +
+           `<div class="acts" style="height:8px"></div></div>`; }).join("");
+  return `<div style="height:44px"></div><div class="head"><div class="face" style="background:${post.hue};width:46px;height:46px;border-radius:50%;color:#fff;font:700 19px/46px var(--font);text-align:center">${post.name[0]}</div>` +
+    `<div><div class="name">${esc(post.name)}${post.seal ? SEAL.replace('class="seal"', 'class="seal" style="width:17px;height:17px;vertical-align:-3px;margin-left:3px"') : ""}</div><div class="handle">@${post.handle}</div></div></div>` +
+    `<div class="body"><div class="text" style="white-space:pre-wrap">${rich(post.text)}</div>${mediaHtml(post, true)}</div>` +
+    `<div class="stamp">11:29 · 21.10.26 · <b>${short(post.n.views)}</b> Views</div>${actsHtml(post, true)}<div class="sort">Most relevant ⌄</div>${replies}<div style="height:70px"></div>`;
+}
+
+function buildFeed() {
+  posts = makePosts(args.seed || 1, args.count || 240);
+  byId = Object.fromEntries(posts.map(p => [p.id, p]));
+  $("timeline").innerHTML = `<div style="height:101px"></div>` + posts.map(postHtml).join("") + `<div style="height:300px"></div>`;
+  $("timeline").scrollTop = args.at || 0;
+  $("home-bar").classList.remove("gone");
+  feed = {screen: "home", open: null, dirty: true, quiet: 0, moving: false};
+  stack = ["home"]; sheetOpen = false;
+  paint();
+}
+function refresh(post) {              // redraw one post in the timeline after it changed
+  const old = $("timeline").querySelector(`.post[data-id="${post.id}"]`);
+  if (!old) return;
+  const fresh = document.createElement("div");
+  fresh.innerHTML = postHtml(post);
+  old.replaceWith(fresh.firstChild);
+}
+let stack = ["home"], sheetOpen = false;   // the screens lying on top of each other, and whether a menu covers them
+function settle() { feed.moving = true; setTimeout(() => { feed.moving = false; feed.dirty = true; }, 330); }
+function paint() {
+  for (const id of ["detail", "viewer", "composer"]) $(id).classList.toggle("away", !stack.includes(id));
+  $("veil").hidden = !sheetOpen;
+  feed.screen = sheetOpen ? "sheet" : stack[stack.length - 1];
+  feed.dirty = true;
+}
+function go(screen, post) {           // push a screen, or lay a menu over the one that is up
+  const was = feed.screen;
+  if (screen === "sheet") { $("menu").innerHTML = post; sheetOpen = true; }
+  else {
+    if (screen === "detail") { $("detail-scroll").innerHTML = detailHtml(post); $("detail-scroll").scrollTop = 0; $("detail-bar").classList.remove("gone"); feed.open = post.id; }
+    if (screen === "viewer") {
+      const [bg] = SCENES_OF[post.topic] || ["#334155"];
+      $("viewer").querySelector(".picture").style.background = bg;
+      $("viewer").querySelector(".under").innerHTML = `<b>${esc(post.name)}</b> <span style="opacity:.7">@${post.handle}</span><div style="margin-top:6px">${esc(post.text.slice(0, 90))}</div>` +
+                                                       actsHtml(post, true) + `<div style="opacity:.6">Post your reply</div>`;
+      feed.open = post.id;
+    }
+    stack.push(screen);
+  }
+  settle(); paint();
+  report("act", {what: screen, post: feed.open, from: was});
+  sync();
+}
+function back() {                     // close the menu, or leave the screen that is up
+  const was = feed.screen;
+  if (sheetOpen) sheetOpen = false;
+  else if (stack.length > 1) stack.pop();
+  else return;
+  if (stack.length === 1) feed.open = null;
+  settle(); paint();
+  report("act", {what: "back", to: feed.screen, from: was});
+  sync();
+}
+
+app.addEventListener("click", e => {
+  if (feed.moving) return;            // a screen is sliding: the app ignores touches then, too
+  const hit = e.target.closest("[data-act]"), where = {x: Math.round(e.clientX), y: Math.round(e.clientY)};
+  if (feed.screen === "sheet") { report("act", Object.assign({what: "tap", on: e.target.closest("#menu") ? "menu" : "veil"}, where)); return back(); }
+  if (feed.screen === "composer") { if (e.target.closest(".cancel")) back(); return; }
+  if (e.target.closest(".back")) return back();
+  if (e.target.closest("#compose")) return go("composer");
+  if (feed.screen === "viewer") {
+    if (hit && hit.dataset.act === "like") { const p = byId[feed.open]; p.liked = !p.liked; hit.classList.toggle("on", p.liked); report("act", {what: p.liked ? "like" : "unlike", post: p.id}); refresh(p); feed.dirty = true; sync(); }
+    return;
+  }
+  if (!hit) { report("act", Object.assign({what: "tap", on: "nothing"}, where)); return; }
+  const holder = hit.closest(".post"), post = holder ? byId[+holder.dataset.id] : byId[feed.open];
+  const act = hit.dataset.act;
+  if (!post) return;
+  report("act", Object.assign({what: "tap", on: act, post: post.id}, where));
+  if (act === "like") {
+    post.liked = !post.liked;
+    report("act", {what: post.liked ? "like" : "unlike", post: post.id});
+    if (feed.screen === "home") refresh(post); else { hit.classList.toggle("on", post.liked); refresh(post); }
+    const now = feed.screen === "home" ? $("timeline").querySelector(`.post[data-id="${post.id}"] .act.like`) : hit;
+    if (now) { now.classList.add("pop"); setTimeout(() => now.classList.remove("pop"), 320); }
+  } else if (act === "mark") { post.marked = !post.marked; report("act", {what: post.marked ? "mark" : "unmark", post: post.id}); refresh(post); hit.classList.toggle("on", post.marked); }
+  else if (act === "more") { if (post.opens) go("detail", post); else { post.expanded = true; report("act", {what: "expand", post: post.id}); refresh(post); } }
+  else if (act === "viewer") go("viewer", post);
+  else if (act === "repost") go("sheet", `<div>Repost</div><div>Quote</div><div class="cancel">Cancel</div>`);
+  else if (act === "share") go("sheet", `<div>Copy link</div><div>Share via ...</div><div>Send via Direct Message</div><div class="cancel">Cancel</div>`);
+  else if (act === "reply") go("composer");
+  else if (act === "views") go("sheet", `<div><b>Post analytics</b></div><div>Impressions ${short(post.n.views)}</div><div class="cancel">Cancel</div>`);
+  else if (act === "open" && feed.screen === "home") go("detail", post);
+  feed.dirty = true; sync();
+});
+
+// what the glass feels, also while the browser scrolls by itself (touch events keep coming then; pointer events do not)
+// On its timeline the app also takes sideways swipes (the side menu, the next tab). A touch that sets out
+// sideways belongs to those: the feed does not scroll with it, however the touch goes on. (Found on the arm,
+// 1 December: a swipe whose landing skated 40 points to the right scrolled the real feed once in four.)
+let edge = null, begun = null;
+const side = {on: false, top: 0, until: 0};
+function pinned() { return side.on || performance.now() < side.until; }
+app.addEventListener("touchstart", e => {
+  const t = e.changedTouches[0];
+  report("down", {x: t.clientX, y: t.clientY}, e);
+  begun = feed.screen === "home" ? {x: t.clientX, y: t.clientY, decided: false} : null;
+  side.on = false; side.until = 0; side.top = $("timeline").scrollTop;
+  edge = t.clientX < 24 && feed.screen !== "home" ? {x: t.clientX, y: t.clientY} : null;   // a swipe in from the left rim goes back
+  feed.pull = feed.screen === "viewer" ? {x: t.clientX, y: t.clientY} : null;             // a pull down closes a picture
+  sync();
+}, {passive: true, capture: true});
+app.addEventListener("touchmove", e => {
+  const t = e.changedTouches[0];
+  report("move", {x: t.clientX, y: t.clientY}, e);
+  if (begun && !begun.decided) {
+    const dx = t.clientX - begun.x, dy = t.clientY - begun.y;
+    if (Math.hypot(dx, dy) >= 10) {
+      begun.decided = true;
+      side.on = Math.abs(dx) > Math.abs(dy);
+      if (side.on) report("act", {what: "side", dx: Math.round(dx), dy: Math.round(dy)});
+    }
+  }
+  if (side.on) $("timeline").scrollTop = side.top;
+}, {passive: true, capture: true});
+for (const name of ["touchend", "touchcancel"])
+  app.addEventListener(name, e => {
+    const t = e.changedTouches[0];
+    report(name === "touchend" ? "up" : "cancel", {x: t.clientX, y: t.clientY}, e);
+    if (edge && t.clientX - edge.x > 70 && Math.abs(t.clientY - edge.y) < 60) back();
+    else if (feed.pull && t.clientY - feed.pull.y > 90) back();
+    edge = null; feed.pull = null; begun = null;
+    if (side.on) { side.on = false; side.until = performance.now() + 1200; $("timeline").scrollTop = side.top; }   // nor does it coast
+    sync();
+  }, {passive: true, capture: true});
+for (const name of ["gesturestart", "contextmenu", "dblclick"]) app.addEventListener(name, e => e.preventDefault(), {passive: false});
+
+function onScroll(el, bar, name) {    // the bar leaves when the feed is pushed up and comes back when it is pulled down
+  let last = 0;
+  el.addEventListener("scroll", e => {
+    if (name === "home" && pinned() && Math.abs(el.scrollTop - side.top) > 0.5) { el.scrollTop = side.top; return; }
+    const y = el.scrollTop;
+    if (y > last + 4 && y > 60) bar.classList.add("gone"); else if (y < last - 4 || y < 30) bar.classList.remove("gone");
+    last = y;
+    report("scroll", {y: Math.round(y * 10) / 10, on: name}, e);
+    feed.dirty = true; feed.quiet = performance.now();
+  }, {passive: true});
+}
+onScroll($("timeline"), $("home-bar"), "home");
+onScroll($("detail-scroll"), $("detail-bar"), "detail");
+
+function box(el) { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(v => Math.round(v * 10) / 10); }
+function layout() {                   // where everything is on the screen right now, for the computer to compare with
+  const h = innerHeight, out = {t: Date.now(), screen: feed.screen, open: feed.open, moving: feed.moving || performance.now() - feed.quiet < 120,
+                                y: Math.round($("timeline").scrollTop * 10) / 10, w: innerWidth, h, posts: []};
+  if (feed.screen === "home") {
+    out.bar = !$("home-bar").classList.contains("gone");
+    out.top = out.bar ? $("home-bar").offsetHeight : 0;     // what lies above this line is hidden under the bar
+    for (const el of $("timeline").querySelectorAll(".post")) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom < 0) continue;
+      if (r.top > h) break;
+      const p = byId[+el.dataset.id], more = el.querySelector(".more"), media = el.querySelector(".media, .quote"), text = el.querySelector(".text");
+      const row = {id: p.id, box: box(el), name: p.name, handle: p.handle, age: p.age, text: p.text, shown: shownText(p), topic: p.topic, interest: p.interest,
+                   ad: p.topic === "ad", long: p.long, opens: p.opens, expanded: p.expanded, liked: p.liked, media: p.media, text_box: box(text),
+                   more: more ? box(more) : null, media_box: media ? box(media) : null, acts: {}};
+      for (const a of el.querySelectorAll(".act")) row.acts[a.dataset.act] = box(a.querySelector("svg"));
+      if (p.quote) row.quote = p.quote;
+      out.posts.push(row);
+    }
+  } else if (feed.screen === "detail") {
+    const p = byId[feed.open];
+    out.bar = !$("detail-bar").classList.contains("gone");
+    out.back = box($("detail-bar").querySelector(".back svg"));
+    out.detail_y = Math.round($("detail-scroll").scrollTop);
+    if (p) { const a = $("detail-scroll").querySelector(".act.like svg");
+             out.post = {id: p.id, name: p.name, handle: p.handle, text: p.text, topic: p.topic, interest: p.interest, liked: p.liked, like: a ? box(a) : null}; }
+  } else if (feed.screen === "viewer") { out.bar = true; out.back = box($("viewer").querySelector(".back svg")); }
+  else if (feed.screen === "composer") out.back = box($("composer").querySelector(".cancel"));
+  else if (feed.screen === "sheet") { out.menu = box($("menu")); out.cancel = box($("menu").querySelector(".cancel")); }
+  return out;
+}
+
+// ============================================================ scenes and the line to the computer
+function show(want) {
+  const fresh = want.scene !== scene || JSON.stringify(want.args || {}) !== JSON.stringify(args);
+  scene = want.scene; serial = want.serial; args = want.args || {};
+  dot = null;
+  const isFeed = scene === "feed";
+  app.hidden = !isFeed; canvas.hidden = isFeed;
+  if (isFeed) { if (fresh || !posts.length) buildFeed(); view = {}; } else draw();
+}
+addEventListener("resize", () => { if (scene !== "feed") draw(); feed.dirty = true; sync(); });
+document.addEventListener("visibilitychange", () => { report("visible", {on: document.visibilityState === "visible"}); sync(); });
+
+function geometry() {
+  const pad = getComputedStyle($("probe"));
+  return {w: innerWidth, h: innerHeight, sw: screen.width, sh: screen.height, dpr: devicePixelRatio || 1,
+          standalone: !!navigator.standalone, top: parseFloat(pad.paddingTop) || 0, bottom: parseFloat(pad.paddingBottom) || 0};
+}
+async function sync() {
+  if (busy) { again = true; return; }
+  busy = true;
+  const events = pending.splice(0);
+  const body = {sent: Date.now(), scene, serial, cleared, version, view, geometry: geometry(), visible: document.visibilityState === "visible", events};
+  if (scene === "feed" && feed.dirty) { body.layout = layout(); feed.dirty = body.layout.moving; }
+  try {
+    const answer = await (await fetch("/sync", {method: "POST", cache: "no-store", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json();
+    if (version === null) version = answer.version;
+    else if (answer.version !== version) return location.reload();   // the computer serves another page now
+    if (answer.want && answer.want.serial !== serial) show(answer.want);
+    if (answer.clear !== cleared) { dot = null; cleared = answer.clear; if (scene !== "feed") draw(); again = true; }
+  } catch (e) {
+    pending.unshift(...events);        // the computer is not listening right now: keep the reports
+  } finally {
+    busy = false;
+    if (again) { again = false; sync(); }
+  }
+}
+setInterval(sync, 200);
+draw();
+sync();
+</script>
+</body>
+</html>

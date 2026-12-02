@@ -1,0 +1,6 @@
+# What the owner of the phone cares about: plain words, one or more lines. Lines that start with # are ignored.
+# Copy this file to gestures/interests.txt and make it yours. read_feed.py hands these lines to the model,
+# which then says for every post how likely you are to find it interesting (0 to 1), and why.
+Bicycle touring and bike mechanics, sourdough baking, amateur astronomy
+Typography and map design
+Practical advice on learning languages

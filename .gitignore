@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# virtual environments
+venv*/
+.venv/
+
+# the compiled text recognition (tools/look.py builds it on first use)
+tools/build/
+
+# personal: taught poses, tap maps, the rig (ports, phone) and interests; photos and texts of a feed
+gestures/*
+!gestures/interests.example.txt
+!gestures/mail.example.txt
+!gestures/rig.example.json
+outputs/
+
+# editor and assistant settings
+.claude/
+.vscode/
+.idea/

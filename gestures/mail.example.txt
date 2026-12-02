@@ -1,0 +1,4 @@
+# Sender and recipient of the morning mail (tools/mail.py). Copy this file to gestures/mail.txt and put in
+# your own addresses. The sender is a Gmail address whose app password is in the keychain.
+from: sender@example.com
+to: recipient@example.com
