@@ -301,9 +301,13 @@ class Run:
                         return view
             target = look.back_arrow(view.lines, self.display).xy if self.display is not None else None
             beside = self.display.at(*look.SIDE_CLOSE) if view.side and self.display is not None else None
-            if beside is not None and self.reach(beside):
+            if view.side:
                 # The menu from the left edge is open. Where the Back arrow would be, it shows the owner's picture,
                 # which leads to the profile: the menu closes with a tap on the feed that stays in view beside it.
+                if beside is None or not self.reach(beside):
+                    print(f"  {why}: the menu from the left edge is open, but the spot beside it on the right lies outside the "
+                          "tap map (or the display is not recognised). No tap on Back here.", flush=True)
+                    break
                 self.status("back", "Closing the menu")
                 print(f"  {why}: the menu from the left edge is open, tapping beside it on the right at ({beside[0]:.0f}, {beside[1]:.0f}) "
                       f"({taps}/{self.a.back_tries}) ...", flush=True)

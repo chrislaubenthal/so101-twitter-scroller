@@ -508,7 +508,7 @@ def menu_open(lines: list[Line]) -> bool:
 
 
 SIDE_MENU = ("profile", "subscription", "premium", "history", "calls", "communities", "lists", "spaces", "creatorstudio",
-             "bookmarks", "settingsandprivacy", "helpcentre", "helpcenter")
+             "bookmarks", "settingsandprivacy", "helpcentre")   # "Help Center" is alike enough to count, and counts once
 
 
 def side_menu(lines: list[Line]) -> bool:

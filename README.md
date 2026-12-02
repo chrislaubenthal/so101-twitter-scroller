@@ -409,6 +409,10 @@ phone). What it cannot:
   check them after the rehearsal: `look.py outputs/<run>/000.jpg --mark marked.jpg` draws what it finds. If
   rows or hearts are missing, measure in a screenshot of the feed where the reply button begins and how far
   the buttons are apart, divide by the display's width, and enter the shares. No tool does that yet.
+- **The signs added after the first unattended run** are constants in the code, not in the rig file, measured
+  on the same phone: `COMPOSE_AT`, `COMPOSE_WIDE`, `TEXT_COLUMN`, `TEXT_MARGIN`, `LONG_TEXT` and `SIDE_CLOSE`
+  in `look.py` (the feed's "+" button, the text column of a post, the spot beside the side menu) and
+  `LOWEST_TAP` in `scroll.py` (the bottom strip that is never tapped).
 - **The copy of the feed on the test page** is laid out in points for a display 402 points wide. On another
   width the page still does everything the map, the tap and the swipe need (it reports touches), but its
   feed scene no longer has its buttons where `x_app` says, so step 14 of the setup (`act`) will most likely
@@ -479,7 +483,10 @@ Measured on the arm on 1 December 2026, on the test page unless stated otherwise
 - **Likes in the real app** worked in the owner's runs of that evening once the tap was tuned (for example
   3 likes in a run of 10 swipes). Setting out for a like, the stylus now and then grazed the glass: in the
   photo pose it stands close over the display, and the shoulder trailed its command by up to 10 degrees as
-  the arm set out sideways. Since then the stylus rises on the spot before it leaves the photo pose.
+  the arm set out sideways. A lift on the spot before the arm leaves the photo pose was written on
+  1 December, but it did not run on the real arm until the fix of 2 December (0 of 294 departures). It has
+  since run for seven swipes; measured then: after 2 degrees of sideways travel the arm stands 0.49 of the
+  lowering higher than at rest, before the fix 0.04.
 - **The phone has to lie where it was measured.** Throwing it anywhere on the table is not there yet.
 - **Reading costs** about 8 s and 1.4 US cents per photo with `gemini-4-hydrogen`.
 - **Night Shift** tints the display and the display outline is then not found. Turn it off, and set

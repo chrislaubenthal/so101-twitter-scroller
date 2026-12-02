@@ -135,6 +135,9 @@ print("look.side_menu: the menu from the left edge")
 check(look.side_menu(worded(SIDE_WORDS)), "its entries one under the other: open")
 check(look.side_menu(worded(["Profi le", "Bookmarhs", "Communitles"])), "three entries, each a little misread: open")
 check(not look.side_menu(worded(["Profile", "Lists"] + STORY)), "two entries are not enough")
+check(not look.side_menu(worded(["Help Center", "Profile"])) and look.side_menu(worded(["Help Center", "Profile", "Bookmarks"])),
+      '"Help Center" counts once: with one other entry it is no side menu, with two others it is')
+check(look.side_menu(worded(["Help Centre", "Lists", "Spaces"])), "... and the other spelling counts the same")
 check(not look.side_menu(worded(["My profile needs a new picture", "Two lists of spaces worth a visit", "The history of the old harbour"])),
       "the same words inside sentences of a post: not open")
 check(not look.side_menu(worded(STORY)) and not look.side_menu([]), "a post's text, or no text at all: not open")
@@ -242,11 +245,13 @@ BESIDE, BACK = DISPLAY.at(*look.SIDE_CLOSE), look.back_arrow(OPENED_WORDS, DISPL
 
 
 def a_run(photos=(), reading=None, covered=True):
-    """A run of scroll.py with nothing behind it: its next photos are the views handed in, its taps are only noted."""
+    """A run of scroll.py with nothing behind it: its next photos are the views handed in, its taps are only noted.
+    `covered`: does the tap map cover a pixel? Yes or no for all of them, or a function of the pixel."""
     run = object.__new__(scroll.Run)
     run.a = SimpleNamespace(back_tries=3, no_expand=True, no_like=True, like=False, max_likes=3, threshold=0.8, probe_s=0.0)
     run.P, run.display, run.pose, run.out = {}, DISPLAY, None, TMP
-    run.map = SimpleNamespace(normals=None, rotate=0, taps=SimpleNamespace(covers=lambda xy, margin_mm: covered))
+    on_map = covered if callable(covered) else (lambda xy: covered)
+    run.map = SimpleNamespace(normals=None, rotate=0, taps=SimpleNamespace(covers=lambda xy, margin_mm: bool(on_map(xy))))
     run.photos, run.kinds = [TMP / "000.jpg"], ["before"]
     run.actions = {"likes": [], "expanded": [], "returns": []}
     run.tried_links, run.handled, run.whole = [], [], []
@@ -268,6 +273,17 @@ def a_run(photos=(), reading=None, covered=True):
 
 def at(tapped, where) -> bool:
     return bool(np.allclose(tapped, where))
+
+
+def gone_back(run, seen, why):
+    """go_back on this run: (the view it came back with, or None if it gave up as lost; what it printed)."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        try:
+            back = run.go_back(seen, why)
+        except swipe.Lost:
+            back = None
+    return back, out.getvalue()
 
 
 print("scroll.Run.reach and expand: no tap in the bottom strip")
@@ -350,13 +366,22 @@ run = a_run(photos=[OPENED, FEED], reading=IS_FEED)
 back, text = said(run.go_back, SIDE, "No feed")
 check(back is FEED and len(run.tapped) == 2 and at(run.tapped[0], BESIDE) and at(run.tapped[1], BACK), "if a post is open afterwards, that one gets the tap on Back")
 run = a_run(photos=[SIDE, SIDE, SIDE], reading=IS_FEED)
-try:
-    said(run.go_back, SIDE, "No feed")
-    lost = False
-except swipe.Lost:
-    lost = True
-check(lost and len(run.tapped) == 3 and run.actions["returns"] == [{"photo": 0, "taps": 3, "result": "lost"}],
+back, text = gone_back(run, SIDE, "No feed")
+check(back is None and len(run.tapped) == 3 and run.actions["returns"] == [{"photo": 0, "taps": 3, "result": "lost"}],
       "a menu that does not close after three taps ends the run as lost: the arm does not go on tapping")
+run = a_run(photos=[SIDE, SIDE, SIDE], reading=IS_FEED, covered=lambda xy: not at(xy, BESIDE))   # the map ends short of the spot beside the menu
+back, text = gone_back(run, SIDE, "No feed")
+check(run.reach(look.back_arrow(SIDE.lines, DISPLAY).xy, scroll.BACK_MARGIN_MM) and not run.reach(BESIDE)
+      and back is None and not run.tapped and len(run.photos) == 1 and "No tap on Back here" in text and run.actions["returns"][0]["result"] == "lost",
+      "the spot beside the menu is off the map: no tap at all, not on Back either although the map covers the arrow, and the try ends lost")
+taught, real_tap = [], scroll.tap_map.tap
+scroll.tap_map.tap = lambda *a, **k: taught.append(a)     # a tap on the Back pose that was taught for swipe.py would come through here
+run = a_run(photos=[SIDE, SIDE, SIDE], reading=IS_FEED)
+run.display, run.P, run.arm = None, {"back_touch": np.zeros(6)}, None
+back, text = gone_back(run, SIDE, "No feed")
+scroll.tap_map.tap = real_tap
+check(back is None and not run.tapped and not taught and len(run.photos) == 1 and "No tap on Back here" in text,
+      "no display known in the photo: no tap either, not even on a taught Back pose, and the try ends lost")
 run = a_run(photos=[FEED], reading=IS_FEED)
 back, text = said(run.go_back, OPENED, "A post is open")
 check(back is FEED and len(run.tapped) == 1 and at(run.tapped[0], BACK) and run.told == ["Back to the feed"], "an opened post still gets its tap on the Back arrow")
