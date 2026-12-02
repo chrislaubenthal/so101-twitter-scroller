@@ -520,6 +520,10 @@ class Session:
             signal.signal(signal.SIGINT, signal.default_int_handler)
             if arm.contact:
                 arm.move(arm.q - P["down"], 0.3, interruptible=False)
+            elif swipe.photo_rest(P):
+                # The way home leaves the photo pose like every tap and swipe: the stylus rises on the spot first. (Until
+                # 2 December 2026 this was the one departure without the lift, at the end of every run.)
+                swipe.leave_rest(arm, P, TAG["glide"], interruptible=False)
             if self.reached_park:
                 arm.move(P["park"], air_seconds(arm.q, P["park"], 0.0), interruptible=False)
             if float(np.abs(arm.q - arm.home).max()) > 0.5:

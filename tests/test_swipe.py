@@ -387,6 +387,8 @@ def main():
     check((out / "log.npz").exists() and s["swipes_done"] == 5 and s["photo_pose"], "log and summary written")
     n_park, n_photo = entries_into(sent, P["park"]), entries_into(sent, P["rest"])
     check(n_park == 2 and n_photo == 6, f"park only at the start and the end ({n_park}x), photo pose before and after every swipe ({n_photo}x)")
+    n_risen = entries_into(sent, P["rest"] - swipe.LIFT_FIRST * P["down"])
+    check(n_risen == 6, f"out of the photo pose the stylus rises on the spot first: before each of the 5 swipes and before the way home ({n_risen}x)")
     lowest = (sent[np.abs(sent[:, :5] - P["rest"][:5]).max(axis=1) < 0.01][:, 1] + SAG[1]).max()
     check(lowest < SURFACE_LIFT - 5, "in the photo pose the stylus stays well above the glass")
 

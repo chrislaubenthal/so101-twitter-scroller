@@ -51,7 +51,10 @@ points to photo pixels, so a touch the page reports can be put into the photo.
   standing in the photo pose at the taught command and also where it was last settled for a photo
   (`arm.rest_q`, noted by `PhotoPose.enter`): settling by the measured angles leaves the command two to
   three degrees beside the taught one, and compared with the taught command alone the lift never happened
-  on the real arm.
+  on the real arm. The way home at the end of a run rises first as well (`tap_map.Session.__exit__` and the
+  end of `swipe.py`'s own run), in moves that Ctrl+C cannot break off; with a camera on a stand the arm rests
+  in the park pose and nothing is lifted. State on 2 December 2026, 08:45: the lift before taps and swipes has
+  run for 20 departures on the real arm, the lift on the way home not yet.
 - Every control tick (50 Hz) is logged with a tag (`TAG`) that says which segment it belongs to. The
   bench uses the tags to tell a planned touch from one that should not have happened.
 

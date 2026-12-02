@@ -351,7 +351,9 @@ counted twice and opened the app's side menu, once after a "Show more" in the bo
 tapped and the app switched to its Search tab. Both cases are fixed in this version, and so are the reader
 misjudging a long post that fills the screen and the lift before the arm leaves the photo pose. The fixes for
 the side menu and the bottom strip have not run on the arm yet; the lift and the long-post rule ran for seven
-swipes. The English version as a whole has not run on hardware.
+swipes. Later that morning the way home at the end of a run was given the lift as well; that last change has
+not run on the arm yet. How often the lift before taps and swipes has run since is in
+[Findings and limits](#findings-and-limits). The English version as a whole has not run on hardware.
 
 ### The morning mail
 
@@ -484,9 +486,12 @@ Measured on the arm on 1 December 2026, on the test page unless stated otherwise
   3 likes in a run of 10 swipes). Setting out for a like, the stylus now and then grazed the glass: in the
   photo pose it stands close over the display, and the shoulder trailed its command by up to 10 degrees as
   the arm set out sideways. A lift on the spot before the arm leaves the photo pose was written on
-  1 December, but it did not run on the real arm until the fix of 2 December (0 of 294 departures). It has
-  since run for seven swipes; measured then: after 2 degrees of sideways travel the arm stands 0.49 of the
-  lowering higher than at rest, before the fix 0.04.
+  1 December, but it did not run on the real arm until the fix of 2 December (0 of 294 departures). State on
+  2 December 2026, 08:45: the lift before taps and swipes has run for 20 departures on the real arm, a test
+  run of 10 swipes by the owner included. Measured on the first seven swipes after the fix: after 2 degrees of
+  sideways travel the arm stands 0.49 of the lowering higher than at rest, before the fix 0.04. The way home
+  at the end of a run was the one departure left without the lift; it rises first now too, and that last
+  change has not run on the arm yet.
 - **The phone has to lie where it was measured.** Throwing it anywhere on the table is not there yet.
 - **Reading costs** about 8 s and 1.4 US cents per photo with `gemini-4-hydrogen`.
 - **Night Shift** tints the display and the display outline is then not found. Turn it off, and set

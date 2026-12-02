@@ -630,7 +630,7 @@ LIFT_FIRST_S = 0.3    # ... in this time, and waits LIFT_WAIT_S for the shoulder
 LIFT_WAIT_S = 0.12
 
 
-def leave_rest(arm, P: dict, tag: int) -> None:
+def leave_rest(arm, P: dict, tag: int, interruptible: bool = True) -> None:
     """Up and away from the photo pose: first straight up, only then sideways.
 
     In the photo pose the tip stands close over the glass. Setting out in an arch, the base joint turns at once
@@ -649,8 +649,8 @@ def leave_rest(arm, P: dict, tag: int) -> None:
     stands = (P["rest"], getattr(arm, "rest_q", None))   # the photo pose by command, and as settled for the last photo
     if not any(at is not None and float(np.abs(arm.q[:5] - at[:5]).max()) <= 0.5 for at in stands):
         return
-    arm.move(arm.q - LIFT_FIRST * P["down"], LIFT_FIRST_S, tag)
-    arm.hold(LIFT_WAIT_S, tag)
+    arm.move(arm.q - LIFT_FIRST * P["down"], LIFT_FIRST_S, tag, interruptible)
+    arm.hold(LIFT_WAIT_S, tag, interruptible)
 
 
 def photo_rest(P: dict) -> bool:
@@ -1071,6 +1071,8 @@ def run(args):
             signal.signal(signal.SIGINT, signal.default_int_handler)
             if arm.contact:
                 arm.move(arm.q + (P["hover_a"] - P["touch_a"]), 0.3, interruptible=False)
+            elif photo_rest(P):   # the way home leaves the photo pose like every other way: up first (a park pose needs no lift)
+                leave_rest(arm, P, TAG["glide"], interruptible=False)
             if reached_park:
                 arm.move(P["park"], air_seconds(arm.q, P["park"], 0.0), interruptible=False)
             if float(np.abs(arm.q - arm.home).max()) > 0.5:

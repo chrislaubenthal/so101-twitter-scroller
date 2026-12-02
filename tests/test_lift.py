@@ -9,9 +9,14 @@ P["rest"] alone, found the arm "not in the photo pose" and returned: the lift ne
 arm hangs below its command by the same amount every time, so there settling leaves the command at P["rest"]
 itself, and the tests in the simulated world never saw it.
 
+The way home at the end of a run was the one departure from the photo pose that still went without the lift
+(tap_map.Session.__exit__). It is checked last: the lift comes first there too, and Ctrl+C cannot break it off.
+
 No arm here, real or simulated: a stand-in that only remembers what it was told. The poses are invented.
 """
 
+import contextlib
+import io
 import os
 import sys
 from pathlib import Path
@@ -41,17 +46,23 @@ class FakeArm:
         self.q = np.asarray(q, dtype=float).copy()
         self.rest_q = None
         self.told = []
+        self.firm = []          # per move and hold: was it one that Ctrl+C cannot break off?
+        self.contact = False
+        self.stop = False
+        self.home = np.asarray(q, dtype=float).copy()
 
-    def move(self, q, seconds, tag=0):
+    def move(self, q, seconds, tag=0, interruptible=True):
         self.told.append(("move", np.asarray(q, dtype=float).copy(), seconds))
+        self.firm.append(not interruptible)
         self.q = np.asarray(q, dtype=float).copy()
 
     def arc(self, q, seconds, tag=0, bump=None):
         self.told.append(("arc", np.asarray(q, dtype=float).copy(), seconds))
         self.q = np.asarray(q, dtype=float).copy()
 
-    def hold(self, seconds, tag=0):
+    def hold(self, seconds, tag=0, interruptible=True):
         self.told.append(("hold", None, seconds))
+        self.firm.append(not interruptible)
 
     def settle(self, target, tag=0, **_):
         """As on the real arm: the command ends up beside the pose that was asked for (the shoulder sags)."""
@@ -64,10 +75,14 @@ class FakeArm:
 
 
 class FakeRobot:
-    """What swipe.Arm asks of a robot when it is made: where the joints stand."""
+    """What swipe.Arm asks of a robot when it is made (where the joints stand), and what a session does with it at
+    its end (switch it off)."""
 
     def get_observation(self):
         return {f"{joint}.pos": float(v) for joint, v in zip(swipe.JOINTS, REST)}
+
+    def disconnect(self):
+        self.gone = True
 
 
 REST = np.array([2.0, 24.0, -31.0, 96.0, 92.0, 4.0])              # the photo pose, by command
@@ -89,6 +104,7 @@ arm = FakeArm(REST)
 swipe.leave_rest(arm, P, 0)
 check(lifted(arm) and np.allclose(arm.q, REST - swipe.LIFT_FIRST * DOWN), "from the commanded photo pose the stylus rises on the spot")
 check(arm.told[1][0] == "hold" and arm.told[1][2] == swipe.LIFT_WAIT_S and len(arm.told) == 2, "... and waits for the shoulder")
+check(arm.firm == [False, False], "... and Ctrl+C can break both off, as on every way out to a tap or a swipe")
 
 arm = FakeArm(REST + SAG)
 arm.rest_q = arm.q.copy()
@@ -137,6 +153,51 @@ pose.enter(arm, ARGS)
 arm.told.clear()
 pose.enter(arm, ARGS)
 check(arm.told[0][0] == "move" and arm.told[0][2] == swipe.LIFT_FIRST_S, "a second photo from the photo pose: up first, then round and in from above")
+
+print("the way home (Session.__exit__)")
+HOME = REST + 40.0                      # where the arm was found, lying
+
+
+def way_home(arm, poses=P):
+    """End a session of tap_map with this arm, which has been to the park pose: the moves it is told on its way home."""
+    session = object.__new__(tap_map.Session)
+    session.arm, session.P, session.robot, session.reached_park = arm, poses, FakeRobot(), True
+    with contextlib.redirect_stdout(io.StringIO()):     # "Gliding back to the pose it started from ..."
+        session.__exit__(None, None, None)
+    return [m for m in arm.told if m[0] == "move"], session.robot
+
+
+arm = FakeArm(HOME)                     # found lying, later settled in the photo pose
+arm.q = REST + SAG
+arm.rest_q = arm.q.copy()
+arm.stop = True                         # the run was stopped with Ctrl+C: the way home must not be broken off by that
+moves, robot = way_home(arm)
+check(np.allclose(moves[0][1], REST + SAG - swipe.LIFT_FIRST * DOWN) and moves[0][2] == swipe.LIFT_FIRST_S,
+      "from the photo pose the way home begins with the lift on the spot")
+check(len(moves) == 3 and np.allclose(moves[1][1], P["park"]) and np.allclose(moves[2][1], HOME) and robot.gone,
+      "... then to the park pose and home, where the arm is switched off")
+check(len(arm.firm) == 4 and all(arm.firm), "none of it can be broken off by Ctrl+C: the lift, the wait after it, the way to park, the way home")
+
+arm = FakeArm(HOME)
+arm.q = REST + AWAY
+arm.rest_q = REST + SAG
+moves, robot = way_home(arm)
+check(len(moves) == 2 and np.allclose(moves[0][1], P["park"]), "from over the glass (not in the photo pose) there is no lift: straight to the park pose")
+
+arm = FakeArm(HOME)
+arm.q = REST + SAG
+arm.rest_q = arm.q.copy()
+arm.contact = True
+moves, robot = way_home(arm)
+check(len(moves) == 3 and np.allclose(moves[0][1], REST + SAG - DOWN) and np.allclose(moves[1][1], P["park"]),
+      "with the stylus possibly down it comes up by a whole lowering instead, as before, and the lift is not added on top")
+
+STAND = {"rest": P["park"], "down": DOWN, "park": P["park"]}     # a camera on a stand: the arm rests in the park pose
+arm = FakeArm(HOME)
+arm.q = STAND["rest"].copy()
+moves, robot = way_home(arm, STAND)
+check(len(moves) == 2 and np.allclose(moves[0][1], STAND["park"]) and np.allclose(moves[1][1], HOME),
+      "where the rest pose is the park pose (a camera on a stand) nothing is lifted: the arm is away from the phone there")
 
 print("\nALL OK" if not failed else f"\n{failed} FAILED")
 sys.exit(1 if failed else 0)
