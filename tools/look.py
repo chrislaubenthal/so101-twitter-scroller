@@ -57,6 +57,13 @@ ROW_HALF = float(X_APP["row_half"])      # 0.017: half the height of the strip t
 BACK_ARROW = tuple(float(v) for v in X_APP["back_arrow"])   # (0.068, 0.087): the Back arrow of an opened post
 STRIP_W = 804          # the row strip is cut out this wide: 2 pixels per point of the display
 PINK_SHARE = 0.25      # share of pink among the heart's pixels from which the post counts as liked
+# Not in the rig file: where further things sit, measured on photos of the same phone (an iPhone 16 Pro, standard text size).
+COMPOSE_AT = ((0.80, 0.96), (0.83, 0.98))   # where the round "+" for writing a post floats: u and v of its centre
+COMPOSE_WIDE = (0.105, 0.165)               # its diameter in display widths (measured: 0.122 to 0.145)
+TEXT_COLUMN = (0.10, 0.22)   # where a line of a post's text begins in the feed, right of the picture of its author (measured: 0.14 to 0.15)
+TEXT_MARGIN = 0.08           # a line that begins left of this stands at the rim: an opened post, a profile (measured: 0.00 to 0.02)
+LONG_TEXT = 8                # so many lines in the column, and at most one at the rim: one post's text fills the screen
+SIDE_CLOSE = (0.90, 0.50)    # with the menu from the left edge open: the strip of the feed that stays in view at the right
 
 
 class LookError(RuntimeError):
@@ -453,6 +460,87 @@ def back_arrow(lines: list[Line], display: Display) -> Target:
     return Target(display.at(u, v), "back")
 
 
+def compose_button(img, display: Display) -> np.ndarray | None:
+    """Where the round blue button for writing a post ("+") is, or None if it is not in view.
+
+    It floats over the feed at the lower right, also when a long post fills the whole screen and no row of
+    buttons is in view. An opened post, a picture, an advertiser's page and the menu from the left edge do not
+    have it. (A profile has it too, and a menu that hangs over the feed leaves it showing.)
+
+    `img`: the photo with the paper white made white (balanced). Looked for is a filled blue disc of the
+    button's size at its place; a blue picture underneath that runs into it hides it, which errs on the safe side.
+    """
+    import cv2
+
+    (u0, u1), (v0, v1) = COMPOSE_AT
+    pad = COMPOSE_WIDE[1]
+    quad = np.array([display.at(u, v) for u, v in ((u0 - pad, v0 - pad), (u1 + pad, v0 - pad), (u1 + pad, v1 + pad), (u0 - pad, v1 + pad))])
+    x0, y0 = np.maximum(np.floor(quad.min(axis=0)).astype(int), 0)
+    x1, y1 = np.ceil(quad.max(axis=0)).astype(int)
+    patch = img[y0:y1, x0:x1]
+    if patch.size == 0:
+        return None
+    blue = cv2.inRange(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV), (92, 110, 120), (118, 255, 255))
+    blue = cv2.morphologyEx(blue, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))   # the white "+" in the middle
+    n, _, stats, centres = cv2.connectedComponentsWithStats(blue)
+    for k in range(1, n):
+        w, h, area = (float(stats[k, c]) for c in (cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT, cv2.CC_STAT_AREA))
+        if not COMPOSE_WIDE[0] <= max(w, h) / display.width <= COMPOSE_WIDE[1]:
+            continue
+        if min(w, h) / max(w, h) < 0.8 or not 0.7 <= area / (np.pi / 4 * w * h) <= 1.1:   # round, and filled
+            continue
+        centre = centres[k] + (x0, y0)
+        u, v = display.uv(*centre)
+        if u0 <= u <= u1 and v0 <= v <= v1:
+            return centre
+    return None
+
+
+MENU = ("notinterestedin", "viewpost", "interactions", "reportpost", "markasspam", "requestcommunitynote")
+
+
+def menu_open(lines: list[Line]) -> bool:
+    """True if the menu of a post hangs over the screen (a tap that was held too long brings it up, together
+    with a preview of the opened post). Its entries break over two lines; two of them, read well enough, count."""
+    texts = [norm(line.text) for line in lines]
+    found = sum(any(len(text) >= 6 and (alike(text, entry) >= 0.78 or entry in text) for text in texts) for entry in MENU)
+    return found >= 2
+
+
+SIDE_MENU = ("profile", "subscription", "premium", "history", "calls", "communities", "lists", "spaces", "creatorstudio",
+             "bookmarks", "settingsandprivacy", "helpcentre", "helpcenter")
+
+
+def side_menu(lines: list[Line]) -> bool:
+    """True if the menu from the left edge covers the feed (Profile, History, Lists, ... one under the other).
+
+    A touch on the round picture at the top left of the feed brings it up. That is where the Back arrow of an
+    opened post sits: a tap on Back that the phone takes for two touches closes the post with the first and
+    opens this menu with the second. Back does not close it (at that place the menu shows the owner's picture,
+    which leads to the profile); a tap on the strip of the feed that stays in view at the right does.
+    """
+    texts = [norm(line.text) for line in lines]
+    return sum(any(alike(text, entry) >= 0.85 for text in texts) for entry in SIDE_MENU) >= 3
+
+
+def text_lines(lines: list[Line], display: Display) -> tuple[int, int]:
+    """How many long lines of text begin in the column of a feed post's text, and how many at the rim of the display.
+
+    In the feed a post's text stands right of the picture of its author. The text of an opened post and the
+    description on a profile begin at the rim. (A line whose beginning the stylus hides begins further right
+    than either and is not counted.)
+    """
+    column = rim = 0
+    for line in lines:
+        y = (line.box[1] + line.box[3]) / 2
+        (u0, v), (u1, _) = display.uv(line.box[0], y), display.uv(line.box[2], y)
+        if not 0.08 < v < 0.92 or u1 - u0 < 0.3:
+            continue
+        column += int(TEXT_COLUMN[0] <= u0 <= TEXT_COLUMN[1])
+        rim += int(u0 < TEXT_MARGIN)
+    return column, rim
+
+
 # ----------------------------------------------------------------------------- the row of buttons under a post
 @dataclass
 class Row:
@@ -601,6 +689,18 @@ class View:
     links: list            # "Show more" targets
     rows: list
     seconds: float
+    compose: np.ndarray | None = None   # the feed's "+" button, if it is in view
+    menu: bool = False                  # a post's menu hangs over the screen
+    text: tuple = (0, 0)                # long lines of text in the column of a feed post, and at the rim
+    side: bool = False                  # the menu from the left edge covers the feed
+
+    @property
+    def long_text(self) -> bool:
+        """The feed, with the text of one long post filling the whole screen: no row of buttons is in view, but
+        the feed's "+" button is, nothing lies over the feed, and the lines stand in the column of a feed post.
+        (To a reader in the cloud such a screen can look like an opened post.)"""
+        return (self.compose is not None and not self.rows and not self.opened and not self.menu
+                and self.text[0] >= LONG_TEXT and self.text[1] <= 1)
 
 
 def balanced(img, display: Display):
@@ -639,7 +739,12 @@ def look(img, photo: Path, display: Display | None = None) -> View:
     if display is not None:
         img = balanced(img, display)
     rows = find_rows(img, lines, display) if display else []
-    return View(lines, display, opened_post(lines, display), show_more(img, lines), rows, time.perf_counter() - t0)
+    compose, menu = compose_button(img, display) if display else None, menu_open(lines)
+    # An opened post has no "+" button. With the button in view and no menu over the screen, the words that speak
+    # for an opened post stand in a picture: somebody posted a screenshot of a post.
+    opened = opened_post(lines, display) and (compose is None or menu)
+    return View(lines, display, opened, show_more(img, lines), rows, time.perf_counter() - t0, compose, menu,
+                text_lines(lines, display) if display else (0, 0), side_menu(lines))
 
 
 def mark(img, view: View):
@@ -655,6 +760,8 @@ def mark(img, view: View):
         a, b = view.display.at(0.02, row.v), view.display.at(0.98, row.v)
         cv2.line(out, tuple(int(v) for v in a), tuple(int(v) for v in b), (0, 160, 0), 1)
         cv2.drawMarker(out, tuple(int(v) for v in row.heart), (0, 0, 255), cv2.MARKER_TILTED_CROSS, 22, 2)
+    if view.compose is not None:
+        cv2.circle(out, tuple(int(v) for v in view.compose), int(0.08 * view.display.width), (0, 200, 255), 2)
     return out
 
 
@@ -679,7 +786,11 @@ def main():
               + " ".join(f"({x:.0f},{y:.0f})" for x, y in view.display.corners))
     else:
         print("Display: not found (dark screen, or the iPhone is not completely in the picture).")
-    print("Screen: " + ("an opened post" if view.opened else "no opened post recognised"))
+    print("Screen: " + ("an opened post" if view.opened else "no opened post recognised")
+          + (", the feed's «+» button is in view" if view.compose is not None else "")
+          + (", a menu lies over it" if view.menu else "")
+          + (", the menu from the left edge is open" if view.side else "")
+          + (", one long post fills the screen" if view.long_text else ""))
     for link in view.links:
         print(f"Show more at ({link.xy[0]:.0f}, {link.xy[1]:.0f})   after: …{link.key}")
     for row in view.rows:

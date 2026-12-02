@@ -71,6 +71,10 @@ HIGHER = 0.21      # the second try of a swipe that moved nothing lands this muc
 BACK_MARGIN_MM = 9.0   # the Back arrow sits in the corner of the display, where a map may end a few millimetres short: without
 #                        that tap an opened post ends the run, so it is trusted a little further outside than other taps
 UNSURE_MAX = 1     # --feed-only: so many screens in a row may be swiped on without plain proof that they are the feed
+LOWEST_TAP = 0.86  # no tap lower on the display than this share of its height (the bottom 2 cm of an iPhone 16 Pro): there lies
+#                    the bar with Home, Search, ..., which takes a touch even while scrolling has hidden it. On 2 December 2026 a
+#                    "Show more" at 0.92 was tapped, the app changed to the Search tab, and the arm cannot come back from
+#                    there (Home is in that bar). A link that low is tapped one swipe later, when it stands higher.
 REVEAL_FROM, REVEAL_TO = 0.40, 0.56   # the short pull down that brings a hidden title bar back (shares of the display height)
 
 
@@ -122,6 +126,11 @@ def identity(post: dict) -> str:
 
 def known(key: str, seen: list[str], level: float = 0.75) -> bool:
     return any(look.alike(key, other) >= level for other in seen)
+
+
+def too_low(display, xy) -> bool:
+    """Does this pixel of a photo lie in the strip at the bottom of the display that is never tapped (LOWEST_TAP)?"""
+    return display is not None and float(display.uv(*xy)[1]) > LOWEST_TAP
 
 
 def stood_still(before: look.View, after: look.View) -> bool:
@@ -226,7 +235,8 @@ class Run:
         view = look.look(img, path, self.display)
         if view.display is not None and view.display.sure:
             self.display = view.display
-        parts = ["an opened post" if view.opened else "feed" if view.rows else "no button row recognised"]
+        parts = ["an opened post" if view.opened else "the menu from the left edge" if view.side else "feed" if view.rows
+                 else "feed, one long post fills the screen" if view.long_text else "no button row recognised"]
         if view.rows and not view.opened:
             parts.append(f"{len(view.rows)} {'button row' if len(view.rows) == 1 else 'button rows'}")
         if view.links:
@@ -261,8 +271,9 @@ class Run:
         return np.asarray(xy, dtype=float) if self.pose is None else self.pose.to_reference(xy)
 
     def reach(self, xy, margin_mm: float = tap_map.MARGIN_MM) -> bool:
-        """Is this pixel of the newest photo on ground that was measured for tapping (or at most margin_mm beside it)?"""
-        return self.map.taps.covers(self.ref(xy), margin_mm)
+        """May this pixel of the newest photo be tapped: is it on ground that was measured for tapping (or at most
+        margin_mm beside it), and above the bar at the bottom of the screen?"""
+        return not too_low(self.display, xy) and self.map.taps.covers(self.ref(xy), margin_mm)
 
     def tap(self, xy, dry: bool = False):
         at, m = self.ref(xy), self.map.taps
@@ -270,7 +281,8 @@ class Run:
                     lift=m.lift_at(at), speed=m.speed, rest_s=m.rest_s, up_s=m.up_s)
 
     def go_back(self, view: look.View, why: str) -> look.View:
-        """Tap the Back arrow until the screen is no opened post any more. Raises swipe.Lost if that does not help."""
+        """Tap the Back arrow until the screen is no opened post any more (with the menu from the left edge open: tap
+        beside it). Raises swipe.Lost if that does not help."""
         first = len(self.photos) - 1
         for taps in range(1, self.a.back_tries + 1):
             if view.opened and self.display is not None and self.map.normals is not None and look.title_bar(view.lines, self.display) is None:
@@ -283,12 +295,20 @@ class Run:
                     pass
                 else:
                     view = self.see("reveal")
-                    if not view.opened and self.left_post(view):   # the pull itself can close some screens
+                    if not view.opened and not view.side and self.left_post(view):   # the pull itself can close some screens
                         self.actions["returns"].append({"photo": first, "taps": taps - 1, "result": "feed"})
                         self.save()
                         return view
             target = look.back_arrow(view.lines, self.display).xy if self.display is not None else None
-            if target is not None and self.reach(target, BACK_MARGIN_MM):
+            beside = self.display.at(*look.SIDE_CLOSE) if view.side and self.display is not None else None
+            if beside is not None and self.reach(beside):
+                # The menu from the left edge is open. Where the Back arrow would be, it shows the owner's picture,
+                # which leads to the profile: the menu closes with a tap on the feed that stays in view beside it.
+                self.status("back", "Closing the menu")
+                print(f"  {why}: the menu from the left edge is open, tapping beside it on the right at ({beside[0]:.0f}, {beside[1]:.0f}) "
+                      f"({taps}/{self.a.back_tries}) ...", flush=True)
+                self.tap(beside)
+            elif target is not None and self.reach(target, BACK_MARGIN_MM):
                 self.status("back", "Back to the feed")
                 print(f"  {why}: tapping Back at ({target[0]:.0f}, {target[1]:.0f}) ({taps}/{self.a.back_tries}) ...", flush=True)
                 self.tap(target)
@@ -301,7 +321,7 @@ class Run:
                       "Back pose has been taught.", flush=True)
                 break
             view = self.see("back")
-            if not view.opened and self.left_post(view):
+            if not view.opened and not view.side and self.left_post(view):
                 self.actions["returns"].append({"photo": first, "taps": taps, "result": "feed"})
                 self.save()
                 print("  Back in the feed.", flush=True)
@@ -313,19 +333,20 @@ class Run:
     def left_post(self, view: look.View) -> bool:
         """After a tap on Back: does the reader agree that this is the feed again? (No reader: believe the local look.)"""
         answer = self.reading()
-        return answer is None or answer.get("screen") != "other"
+        return answer is None or answer.get("screen") != "other" or view.long_text
 
     def plainly_feed(self, view: look.View) -> bool:
         """For a run that nobody watches (--feed-only): is this screen plainly the feed, so that a swipe is in order?
 
-        Proof is a row of buttons under a post, found on this computer, or the reader calling the photo a feed.
+        Proof is a row of buttons under a post, found on this computer, or the text of one long post filling the
+        screen under the feed's "+" button (look.View.long_text), or the reader calling the photo a feed.
         A tall picture can fill a whole screen while the reader is late: UNSURE_MAX screens in a row pass without
         proof, the next one ends the run. The first screen of a run always needs proof.
         """
-        if view.opened:
+        if view.opened or view.side:
             return False
         answer = self.reading(wait=False)
-        if view.rows or (answer is not None and answer.get("screen") != "other"):
+        if view.rows or view.long_text or (answer is not None and answer.get("screen") != "other"):
             self.unsure = 0
             return True
         self.unsure += 1
@@ -334,7 +355,13 @@ class Run:
     def expand(self, view: look.View) -> look.View:
         """Tap the first "Show more" that has not been tried yet, and photograph what it reveals."""
         for link in view.links:
-            if known(link.key, self.tried_links) or not self.reach(link.xy):
+            if known(link.key, self.tried_links):
+                continue
+            if too_low(self.display, link.xy):
+                print(f"  «Show more» at ({link.xy[0]:.0f}, {link.xy[1]:.0f}) lies in the bottom 2 cm of the display (the bar with "
+                      "Home and Search sits there): only after the next swipe.", flush=True)
+                continue
+            if not self.reach(link.xy):
                 continue
             self.tried_links.append(link.key)
             before = len(self.photos) - 1
@@ -396,7 +423,8 @@ class Run:
                 print(f"  ♥ {label}: already liked, no tap.", flush=True)
                 continue
             if not self.reach(row.heart):
-                print(f"  ♥ {label}: the heart lies outside the tap map, perhaps after the next swipe.", flush=True)
+                where = "in the bottom 2 cm of the display" if too_low(self.display, row.heart) else "outside the tap map"
+                print(f"  ♥ {label}: the heart lies {where}, perhaps after the next swipe.", flush=True)
                 continue
             if a.like and self.likes >= a.max_likes:
                 if not self.capped:
@@ -531,14 +559,22 @@ class Run:
         """Everything that happens between two swipes."""
         if view.opened:
             view = self.go_back(view, "A post is open")
+        elif view.side:
+            view = self.go_back(view, "No feed")
         if not self.a.no_expand:
             view = self.expand(view)
         self.status("wait", "Waiting for the analysis")
         answer = self.reading()
         if answer is not None and answer.get("screen") == "other" and not view.opened:
-            # something this computer did not recognise (a profile, a menu, a picture): the reader says it is no feed
-            view = self.go_back(view, "The reading sees no feed")
-            answer = self.reading(wait=False)
+            if view.long_text:
+                # The text of one long post fills the screen, and to the reader that looks like an opened post. A tap
+                # on Back would land in the text and open the post for real.
+                print("  The reading sees no feed, but the feed's «+» button is in view and the text stands in the column "
+                      "of a feed post: one long post fills the screen. No tap on Back.", flush=True)
+            else:
+                # something this computer did not recognise (a profile, a menu, a picture): the reader says it is no feed
+                view = self.go_back(view, "The reading sees no feed")
+                answer = self.reading(wait=False)
         if answer is not None and answer.get("screen") != "other":
             hot = [p for p in answer.get("posts", []) if not p.get("ad") and p.get("interest", 0.0) >= self.a.threshold
                    and p.get("cut", "none") == "none"]

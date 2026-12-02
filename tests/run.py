@@ -8,6 +8,9 @@ This prints the tally. What is simulated: an arm with toy geometry that hangs be
 a table that reports touches through the real page server, a camera whose picture moves with the arm, and
 a feed that scrolls, opens posts and turns hearts pink (sim_world.py, sim_feed.py; all posts are invented).
 What is real: the tools themselves and the text recognition, so the tests need macOS with the Swift compiler.
+Two tests do without the simulated world: lift (the stylus rises before the arm leaves the photo pose) and signs
+(what look.py tells of a screen, and what scroll.py does with it) run on hand-made poses, lines of text and drawn
+pictures.
 """
 
 import re
@@ -19,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent / "tools"
-TESTS = ["read", "live", "wake", "swipe", "tap", "free", "scroll", "bench", "feed", "setup"]
+TESTS = ["read", "live", "wake", "lift", "signs", "swipe", "tap", "free", "scroll", "bench", "feed", "setup"]
 
 
 def main():

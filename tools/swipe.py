@@ -636,8 +636,18 @@ def leave_rest(arm, P: dict, tag: int) -> None:
     In the photo pose the tip stands close over the glass. Setting out in an arch, the base joint turns at once
     while the shoulder, which has to lift the arm, trails its command by up to ten degrees (measured in a run in
     the app): the tip travels sideways before it has risen, and where the glass lies a little higher it touches.
+
+    "In the photo pose" is where the arm was last settled for a photo (arm.rest_q, kept by tap_map.PhotoPose.enter).
+    Settling steers by the measured angles and leaves the command two to three degrees beside P["rest"] (shoulder
+    +2.5, elbow -2.4): against P["rest"] alone the arm never counted as standing in the photo pose, and until
+    2 December 2026, 06:10, this lift never happened on the real arm (0 of 294 departures in the logs). Measured
+    since: by the time the arm has travelled 2 degrees sideways it stands 0.49 of the lowering higher than it
+    rested (before: 0.04), and it does not sag first.
     """
-    if "down" not in P or float(np.abs(arm.q[:5] - P["rest"][:5]).max()) > 0.5:
+    if "down" not in P:
+        return
+    stands = (P["rest"], getattr(arm, "rest_q", None))   # the photo pose by command, and as settled for the last photo
+    if not any(at is not None and float(np.abs(arm.q[:5] - at[:5]).max()) <= 0.5 for at in stands):
         return
     arm.move(arm.q - LIFT_FIRST * P["down"], LIFT_FIRST_S, tag)
     arm.hold(LIFT_WAIT_S, tag)
@@ -656,6 +666,7 @@ class Arm:
         self.robot = robot
         self.home = read_pose(robot)  # the pose the arm was found in; it returns there before torque goes off
         self.q = self.home.copy()     # last commanded pose
+        self.rest_q = None            # the command at which the arm was last settled in the photo pose (tap_map.PhotoPose.enter)
         self.meas = self.home.copy()
         self.stop = False             # set by Ctrl+C
         self.contact = False          # the stylus may be on the glass

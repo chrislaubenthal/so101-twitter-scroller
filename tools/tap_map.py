@@ -446,6 +446,7 @@ class PhotoPose:
         arm.hold(0.25, TAG["photo"])
         arm.settle(self.target, tag=TAG["photo"])
         self.measured = arm.measured(0.2, TAG["photo"])
+        arm.rest_q = arm.q.copy()   # where the arm stands now, by command: swipe.leave_rest lifts the stylus first from here
         return self.measured
 
     def to_reference(self, xy) -> np.ndarray:

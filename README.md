@@ -12,9 +12,10 @@ once with the leader arm, and the places the arm can tap were felt by the arm it
 Perception is text recognition on the Mac plus a vision model in the cloud.
 
 **Status, December 2026.** In the real X app, scrolling with the long swipe (`--long`), reading, tapping
-"Show more" and liking ran in short runs by the owner (10 swipes each, a handful of them, on one evening);
-there has been no long unattended run yet: `wake.py`, which runs a shift by the clock, has been rehearsed
-once. A morning mail about what a run read can be written (`mail.py`); sending it needs a Gmail app
+"Show more" and liking ran in short runs by the owner (10 swipes each, a handful of them, on one evening).
+`wake.py`, which runs a shift by the clock, was rehearsed once and then ran unattended for the first time on
+2 December: 132 swipes in about an hour, ended early twice (see [Running it unattended](#running-it-unattended)).
+A morning mail about what a run read can be written (`mail.py`); sending it needs a Gmail app
 password. All of this was built and measured on one rig. `tools/setup.py`
 is the way onto another one: it has run in simulation, not yet on a second arm. See
 [Findings and limits](#findings-and-limits) and [What is still specific to my rig](#what-is-still-specific-to-my-rig).
@@ -311,9 +312,9 @@ A shift is a row of blocks. A block is one run of `scroll.py --long --feed-only`
 Between two blocks the arm parks, lies down and has its motors off for a minute (`--pause`), and the servo
 temperatures are read: from 50 degrees on the shift waits until every servo is below 44. `--feed-only` is the
 run's own guard for when nobody watches: it swipes only on a photo that plainly shows the feed, which means a
-row of buttons found on this computer or the reader calling the photo a feed. One screen without such proof
-passes, because a tall picture can fill a screen; the second in a row ends the run, and the first screen of
-a run always needs proof.
+row of buttons found on this computer, one long post filling the screen under the feed's "+" button, or the
+reader calling the photo a feed. One screen without such proof passes, because a tall picture can fill a
+screen; the second in a row ends the run, and the first screen of a run always needs proof.
 
 The shift ends when its time is up, or earlier for one of three reasons:
 
@@ -340,8 +341,17 @@ Before a night: the phone unlocked with Auto-Lock "Never", on its charger, Do No
 front at the top of its timeline; the camera service and the reader running; the Mac kept awake (for example
 `caffeinate -i` in front of the command).
 
-So far this has run on the first rig for one rehearsal in the real app: 15 of 15 swipes, "Show more" unfolded
-five times, and stopped by the stop file the arm was parked 5.5 s later.
+The rehearsal in the real app, on the first rig: 15 of 15 swipes, "Show more" unfolded five times, and stopped
+by the stop file the arm was parked 5.5 s later.
+
+On 2 December 2026 the arm then ran unattended in the real app, from 05:00: 132 swipes in about an hour, 234
+photos, 128 posts read, 59 long posts unfolded, no likes (likes were off), and the servos stayed at or below
+41 °C. It ended early twice, each time by the rule of two blocks without success: once after a tap on Back
+counted twice and opened the app's side menu, once after a "Show more" in the bottom 2 cm of the display was
+tapped and the app switched to its Search tab. Both cases are fixed in this version, and so are the reader
+misjudging a long post that fills the screen and the lift before the arm leaves the photo pose. The fixes for
+the side menu and the bottom strip have not run on the arm yet; the lift and the long-post rule ran for seven
+swipes. The English version as a whole has not run on hardware.
 
 ### The morning mail
 

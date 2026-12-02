@@ -206,8 +206,8 @@ def test_feed_only():
     reader = {"says": None}
     lone = SimpleNamespace(unsure=scroll.UNSURE_MAX, reading=lambda wait=True: reader["says"])   # what plainly_feed uses of a run
 
-    def plain(rows=(), opened=False):
-        return scroll.Run.plainly_feed(lone, SimpleNamespace(opened=opened, rows=list(rows)))
+    def plain(rows=(), opened=False, side=False, long_text=False):
+        return scroll.Run.plainly_feed(lone, SimpleNamespace(opened=opened, rows=list(rows), side=side, long_text=long_text))
 
     check(not plain(), "the first screen of a run needs proof: no row of buttons and no reading, so no swipe")
     check(plain(rows=["a row"]) and lone.unsure == 0, "a row of buttons found on this computer is proof")
@@ -217,6 +217,8 @@ def test_feed_only():
     reader["says"] = {"screen": "other", "posts": []}
     check(plain() and not plain(), "a reading that says the photo shows something else is no proof")
     check(not plain(rows=["a row"], opened=True), "an opened post is never the feed, whatever else is found on it")
+    check(plain(long_text=True) and lone.unsure == 0, "one long post filling the screen under the feed's «+» button is proof, whatever the reader calls it")
+    check(not plain(rows=["a row"], side=True), "with the menu from the left edge open the screen is never the feed")
 
     def feed_with_picture(tall):
         post = sim_feed.post

@@ -47,7 +47,11 @@ points to photo pixels, so a touch the page reports can be put into the photo.
 - **Through the air** the stylus travels in an arch (`ARCH`): on the straight way the shoulder trails its
   command and the stylus grazes the glass. Out of the photo pose, where the tip stands close over the
   display, it first rises on the spot (`leave_rest`): setting out sideways at once, the base turned while
-  the shoulder still trailed its command by up to ten degrees, and the tip touched.
+  the shoulder still trailed its command by up to ten degrees, and the tip touched. The arm counts as
+  standing in the photo pose at the taught command and also where it was last settled for a photo
+  (`arm.rest_q`, noted by `PhotoPose.enter`): settling by the measured angles leaves the command two to
+  three degrees beside the taught one, and compared with the taught command alone the lift never happened
+  on the real arm.
 - Every control tick (50 Hz) is logged with a tag (`TAG`) that says which segment it belongs to. The
   bench uses the tags to tell a planned touch from one that should not have happened.
 
@@ -100,6 +104,11 @@ the top of the file, each with the number measured on the first rig.
 - `read_text`: every line of text with its place, by Apple's Vision framework through `look.swift`.
 - `show_more`, `find_rows` (the row of buttons under each post and the place of its heart, with how pink
   it is), `opened_post`, `back_arrow`.
+- `compose_button` (the round blue "+" that floats over the feed), `menu_open` (the menu of a post),
+  `side_menu` (the menu from the left edge), `text_lines` (whether long lines begin in the text column of a
+  feed post or at the rim of the display). From these, `View.long_text`: one long post fills the screen, with
+  no row of buttons in view. And the signs of an opened post only count while the "+" button is not in view
+  or a menu hangs over the screen: otherwise they stand in a screenshot that somebody posted.
 
 **In the cloud: `read_feed.py`** (about 8 s per photo)
 
@@ -120,7 +129,8 @@ the top of the file, each with the number measured on the first rig.
 `Run.attend` is everything that happens between two swipes:
 
 1. `go_back`: the local look says "an opened post" → tap the Back arrow (pull the page down first if the
-   bar with the arrow is hidden), photograph, check.
+   bar with the arrow is hidden), photograph, check. With the menu from the left edge open it taps beside
+   the menu instead: Back does not close it.
 2. `expand`: tap the first "Show more" not tried yet, photograph what it reveals.
 3. `reading`: wait (up to `--read-wait-s`) for the model's answer to the newest photo.
 4. `like`: for posts at or above `--threshold`, find the post's button row (`look.own_rows`), skip hearts
@@ -129,9 +139,13 @@ the top of the file, each with the number measured on the first rig.
    `after_swipe` compares the lines of text before and after: if they stand where they stood, the swipe
    moved nothing and is driven once more, landing higher up.
 
-`--no-like` leaves step 4 out. A tap on "Show more" that changed nothing is repeated once. With `--feed-only`
-(for runs that nobody watches) `plainly_feed` is asked before every swipe: a row of buttons found on this
-computer, or a reading that calls the photo a feed, is proof; one screen in a row may pass without it, the
+`--no-like` leaves step 4 out. A tap on "Show more" that changed nothing is repeated once. No tap lands in
+the bottom 2 cm of the display (`LOWEST_TAP`), where the app's bar with Home and Search sits: a link or a
+heart that low waits for the next swipe. A screen that the reading calls no feed gets a tap on Back as well,
+unless the local look sees one long post filling the screen (`View.long_text`): there the tap would land in
+the text and open the post. With `--feed-only` (for runs that nobody watches) `plainly_feed` is asked before
+every swipe: a row of buttons found on this computer, one long post filling the screen under the feed's "+"
+button, or a reading that calls the photo a feed, is proof; one screen in a row may pass without it, the
 next ends the run.
 
 What the arm does is written to `actions.json`, what it is doing right now to `status.json`; the live
